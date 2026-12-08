@@ -55,6 +55,15 @@ code { background:#1b2740; padding:0 4px; border-radius:3px; font-size:10.5px; c
 .inv.bad { border-left-color:var(--bad); color:#ffd7db; background:#2a1620; }
 .inv.bad::before { content:"✕"; color:var(--bad); }
 
+/* Fase del ciclo de vida: INACTIVO → ALERTA → EVACUANDO → FINALIZADO / FINALIZADO_PARCIAL */
+.fase { text-align:center; font-size:12px; font-weight:800; letter-spacing:1.2px; padding:6px;
+  margin-bottom:8px; border-radius:8px; background:#1a2640; color:var(--tx2); }
+.fase.ALERTA { background:#3a2a10; color:var(--warn); animation:parpadeo .5s steps(2) infinite; }
+.fase.EVACUANDO { background:#12284a; color:var(--acc); }
+.fase.FINALIZADO { background:#103222; color:var(--ok); }
+.fase.FINALIZADO_PARCIAL { background:#2a1620; color:var(--bad); }
+@keyframes parpadeo { 50% { opacity:.45; } }
+
 .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; text-align:center; }
 .stats div { background:#1a2640; border-radius:9px; padding:7px 3px; }
 .stats b { display:block; font-size:18px; } .stats span { font-size:10px; color:var(--tx2); }

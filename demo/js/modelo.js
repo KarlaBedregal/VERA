@@ -5,7 +5,7 @@
 //   · buscarRutaDijkstra   ↔ Planificador`buscarRutaDijkstra (RF04)
 //   · buscarRutaBFS        ↔ Planificador`buscarRuta
 //   · asignarTodas (CCRP)  ↔ Planificador`asignarTodas
-//   · verificar (I1/I2/I3) ↔ SistemaEvacuacion`verificarI*
+//   · verificar (I1–I5)    ↔ SistemaEvacuacion`verificarI1..I5
 // ============================================================
 (function (global) {
   "use strict";
@@ -146,16 +146,71 @@
     return false;
   }
 
-  // Verifica invariantes I1, I2, I3 sobre una asignación (para el panel formal).
-  function verificar(pab, asignacion, carga, ocupacion) {
-    const salidas = pab.getSalidas();
-    let I1 = true, I2 = true, I3 = true, I4 = true;
-    for (const id in carga) {
-      const t = pab.tramos[id];
-      if (t && carga[id] > (t.capacidad != null ? t.capacidad : capacidad(t))) I2 = false;
+  // Tramo entre a y b en cualquier sentido (una persona puede recorrer un pasillo al revés).
+  function tramoEntreAmbos(pab, a, b) {
+    return pab.getTramoEntre(a, b) || pab.getTramoEntre(b, a);
+  }
+
+  // ¿Algún tramo del camino que le QUEDA a un agente está bloqueado?
+  // Si el agente está retrocediendo por el tramo que se bloqueó bajo sus pies
+  // (ag.retrocede, segmento 0), ese segmento de escape no cuenta.
+  function caminoRestanteBloqueado(pab, ag) {
+    const ini = ag.retrocede && ag.seg === 0 ? 1 : ag.seg;
+    for (let i = ini; i < ag.ruta.length - 1; i++) {
+      const t = tramoEntreAmbos(pab, ag.ruta[i], ag.ruta[i + 1]);
+      if (t && t.estado === "BLOQUEADO") return true;
     }
-    for (const a in asignacion) {
-      const r = asignacion[a];
+    return false;
+  }
+
+  // Ruta de una persona YA en movimiento: Dijkstra por metros sobre tramos HABILITADOS
+  // en ambos sentidos, sin límite de capacidad (ya está dentro del flujo).
+  // Devuelve null si no hay ninguna salida alcanzable.
+  function buscarRutaPersona(pab, origen) {
+    const salidas = pab.getSalidas();
+    const dist = { [origen]: 0 }, prev = {}, visit = new Set();
+    while (true) {
+      let u = null, best = Infinity;
+      for (const k in dist) {
+        const n = +k;
+        if (!visit.has(n) && dist[n] < best) { best = dist[n]; u = n; }
+      }
+      if (u === null) return null;
+      visit.add(u);
+      if (salidas.has(u)) return reconstruir(prev, origen, u);
+      for (const t of Object.values(pab.tramos)) {
+        if (t.estado !== "HABILITADO") continue;
+        const v = t.origen === u ? t.destino : t.destino === u ? t.origen : null;
+        if (v === null || visit.has(v)) continue;
+        const nd = dist[u] + t.largo;
+        if (!(v in dist) || nd < dist[v]) { dist[v] = nd; prev[v] = u; }
+      }
+    }
+  }
+
+  // Verifica I1–I5 (↔ SistemaEvacuacion`verificarI1..I5) para el panel formal.
+  // e = {
+  //   asignacion : aula -> ruta | null      (rutas de quienes siguen en el aula)
+  //   carga      : tramo -> personas         (capacidad reservada)
+  //   enAula     : aula -> personas dentro del aula
+  //   sinRuta    : Set de aulas marcadas SIN_RUTA
+  //   agentes    : [{ ruta, seg, done, atrapado }]  (personas ya en movimiento)
+  //   fase       : "INACTIVO" | "ALERTA" | "EVACUANDO" | "FINALIZADO" | "FINALIZADO_PARCIAL"
+  //   dentro     : personas aún en el edificio
+  // }
+  function verificar(pab, e) {
+    const salidas = pab.getSalidas();
+    const cap = (t) => (t.capacidad != null ? t.capacidad : capacidad(t));
+    let I1 = true, I2 = true, I3 = true, I4 = true, I5 = true;
+
+    // I2: ningún tramo supera su capacidad A.130
+    for (const id in e.carga) {
+      const t = pab.tramos[id];
+      if (t && e.carga[id] > cap(t)) I2 = false;
+    }
+    // I1 (termina en salida, solo tramos habilitados) e I3 sobre las rutas de aulas
+    for (const a in e.asignacion) {
+      const r = e.asignacion[a];
       if (!r) continue;
       if (!salidas.has(r[r.length - 1])) I1 = false;
       for (let i = 0; i < r.length - 1; i++) {
@@ -164,18 +219,34 @@
         if (t && t.estado === "BLOQUEADO") I3 = false;
       }
     }
-    if (ocupacion) {
-      for (const a in ocupacion) {
-        if (ocupacion[a] > 0 && !(a in asignacion)) I4 = false; // toda aula ocupada considerada
+    // I3 a nivel de persona: a nadie en movimiento le queda un tramo bloqueado por recorrer
+    for (const ag of e.agentes || []) {
+      if (ag.done || ag.atrapado) continue;
+      if (caminoRestanteBloqueado(pab, ag)) I3 = false;
+    }
+    // I4: durante la evacuación nadie está en estado indeterminado:
+    //     aula con gente dentro → tiene ruta o está SIN_RUTA;
+    //     persona en movimiento → su camino termina en una salida (o está marcada atrapada).
+    if (e.fase === "EVACUANDO") {
+      for (const a in e.enAula) {
+        if (e.enAula[a] > 0 && !e.asignacion[a] && !e.sinRuta.has(+a)) I4 = false;
+      }
+      for (const ag of e.agentes || []) {
+        if (ag.done || ag.atrapado) continue;
+        if (!salidas.has(ag.ruta[ag.ruta.length - 1])) I4 = false;
       }
     }
-    return { I1, I2, I3, I4 };
+    // I5: FINALIZADO ⇒ no queda nadie en el edificio
+    if (e.fase === "FINALIZADO" && e.dentro !== 0) I5 = false;
+
+    return { I1, I2, I3, I4, I5 };
   }
 
   const API = {
     Pabellon, capacidad, capacidadResidual,
     buscarRutaDijkstra, buscarRutaBFS, asignarTodas,
     largoRuta, reservar, rutaUsaTramo, verificar, reconstruir,
+    caminoRestanteBloqueado, buscarRutaPersona, tramoEntreAmbos,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.VERA = API;

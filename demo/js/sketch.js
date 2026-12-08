@@ -9,6 +9,8 @@ let ocupacion = {};            // aula -> personas (escenario)
 let asignacion = {}, carga = {};
 let algoritmo = "DIJKSTRA";
 let corriendo = false, velocidad = 1.0, tiempo = 0;
+let iniciado = false;          // se activó la alerta (primer ▶)
+const T_ALERTA = 1.0;          // segundos simulados en fase ALERTA antes de evacuar
 
 let personas = [];             // agentes en movimiento
 let spawnCont = {};            // aula -> personas ya generadas
@@ -44,17 +46,62 @@ function aplicarOcupacion(n) {
   pab.getAulas().forEach((a) => (ocupacion[a] = n));
 }
 
+// Recalcula rutas (CCRP). Con reset=false (bloqueo en vivo) NO reinicia la simulación:
+//   · quienes siguen DENTRO del aula reciben la nueva asignación CCRP;
+//   · quienes ya salieron se re-rutean uno a uno desde donde están (reRutearAgentes).
 function recomputar(reset) {
-  const r = VERA.asignarTodas(pab, ocupacion, algoritmo);
-  asignacion = r.asignacion; carga = r.carga;
   if (reset) reiniciarPersonas();
+  const demanda = {};
+  pab.getAulas().forEach((a) => (demanda[a] = (ocupacion[a] || 0) - (spawnCont[a] || 0)));
+  const r = VERA.asignarTodas(pab, demanda, algoritmo);
+  asignacion = r.asignacion; carga = r.carga;
+  if (!reset) reRutearAgentes();
   actualizarPanel();
 }
 
 function reiniciarPersonas() {
-  personas = []; tiempo = 0; frameSpawn = 0;
+  personas = []; tiempo = 0; frameSpawn = 0; iniciado = false;
   spawnCont = {}; evacCont = {};
   pab.getAulas().forEach((a) => { spawnCont[a] = 0; evacCont[a] = 0; });
+}
+
+// Re-ruteo individual tras bloquear/rehabilitar un tramo.
+// Busca la salida abierta más cercana (VERA.buscarRutaPersona: tramos habilitados
+// en ambos sentidos, sin límite de capacidad: la persona ya está dentro del flujo).
+function reRutearAgentes() {
+  for (const ag of personas) {
+    if (ag.done) continue;
+    if (!ag.atrapado && !VERA.caminoRestanteBloqueado(pab, ag)) continue;
+    const C = ag.ruta[ag.seg], D = ag.ruta[ag.seg + 1];
+    const actual = VERA.tramoEntreAmbos(pab, C, D);
+    const yaRetrocede = ag.retrocede && ag.seg === 0;
+    let prefijo, desde;
+    if (actual && actual.estado === "BLOQUEADO" && !yaRetrocede) {
+      // Está pisando el tramo bloqueado: media vuelta hacia C (misma posición con p' = 1 - p)
+      prefijo = [D, C]; desde = C; ag.p = 1 - ag.p; ag.retrocede = true;
+    } else {
+      // El bloqueo está más adelante (o ya va retrocediendo): termina su segmento y desvía desde D
+      prefijo = [C, D]; desde = D; ag.retrocede = yaRetrocede;
+    }
+    const resto = VERA.buscarRutaPersona(pab, desde);
+    ag.ruta = resto ? prefijo.concat(resto.slice(1)) : prefijo;
+    ag.seg = 0;
+    ag.atrapado = !resto;           // sin ninguna salida abierta: espera rescate en `desde`
+  }
+}
+
+// Fase del ciclo de vida (↔ EstadoSist de VDM++ / plantilla Sistema de UPPAAL)
+function faseActual() {
+  if (!iniciado) return "INACTIVO";
+  if (tiempo < T_ALERTA) return "ALERTA";
+  const aulas = pab.getAulas();
+  const dentro = aulas.reduce((s, a) => s + (ocupacion[a] || 0) - (evacCont[a] || 0), 0);
+  if (dentro === 0) return "FINALIZADO";
+  const enMovimiento = personas.some((p) => !p.done && !p.atrapado);
+  const porSalir = aulas.some((a) => asignacion[a] && (spawnCont[a] || 0) < ocupacion[a]);
+  // Nadie más puede salir: quedan aulas SIN_RUTA o personas atrapadas
+  if (!enMovimiento && !porSalir) return "FINALIZADO_PARCIAL";
+  return "EVACUANDO";
 }
 
 // ---------- animación ----------
@@ -66,8 +113,12 @@ function draw() {
   dibujarTramos();
   dibujarNodos();
   if (corriendo) {
-    tiempo += (deltaTime / 1000) * velocidad;
-    generarPersonas();
+    const fase = faseActual();
+    // El cronómetro se detiene al terminar: muestra el tiempo total de evacuación
+    if (fase !== "FINALIZADO" && fase !== "FINALIZADO_PARCIAL") {
+      tiempo += (deltaTime / 1000) * velocidad;
+    }
+    if (tiempo >= T_ALERTA) generarPersonas();   // en ALERTA aún nadie sale
     moverPersonas();
   }
   dibujarPersonas();
@@ -112,11 +163,12 @@ function moverPersonas() {
     if (!B) { ag.done = true; continue; }
     const d = dist(A.x, A.y, B.x, B.y) || 1;
     ag.p += (px * ag.vel * velocidad) / d;
-    while (ag.p >= 1 && ag.seg < ag.ruta.length - 1) {
-      ag.p -= 1; ag.seg++;
-      if (ag.seg >= ag.ruta.length - 1) {
-        ag.done = true; evacCont[ag.aula]++; break;
+    while (ag.p >= 1) {
+      if (ag.seg + 1 >= ag.ruta.length - 1) {      // llegó al último nodo de su ruta
+        if (ag.atrapado) { ag.p = 1; break; }      // sin salida: espera rescate ahí
+        ag.done = true; evacCont[ag.aula]++; break; // llegó a una SALIDA
       }
+      ag.p -= 1; ag.seg++;
     }
     if (!ag.done) {
       const C = nodo[ag.ruta[ag.seg]], D = nodo[ag.ruta[ag.seg + 1]] || C;
@@ -124,13 +176,10 @@ function moverPersonas() {
       ag.y = lerp(C.y, D.y, ag.p) + Math.sin(ag.p * 6 + ag.jitter) * 1.5;
     }
   }
-  personas = personas.filter((a) => !a.done || a._keep);
+  personas = personas.filter((a) => !a.done);
 }
 
 // ---------- dibujo ----------
-function fondo() {
-  background("#0b1220");
-}
 
 function dibujarPisos() {
   const pisos = [
@@ -201,7 +250,7 @@ function dibujarNodos() {
   for (const n of Object.values(nodo)) {
     if (n.tipo === "AULA") dibujarAula(n);
     else if (n.tipo === "SALIDA") dibujarSalida(n);
-    else if (n.id === 50) dibujarVestibulo(n);
+    else if (n.tipo === "PASO" && n.piso === 0) dibujarVestibulo(n);
     else dibujarNodoPaso(n);
   }
 }
@@ -265,17 +314,20 @@ function dibujarNodoPaso(n) {
 function dibujarPersonas() {
   for (const ag of personas) {
     noStroke();
-    fill(56, 116, 200); ellipse(ag.x, ag.y + 0.5, 9, 10.5);      // hombros
-    fill(56, 116, 200, 210); circle(ag.x - 4.6, ag.y, 3.4); circle(ag.x + 4.6, ag.y, 3.4);  // brazos
+    const cuerpo = ag.atrapado ? color(COL.sinruta) : color(56, 116, 200);   // rojo = atrapada
+    fill(cuerpo); ellipse(ag.x, ag.y + 0.5, 9, 10.5);                         // hombros
+    cuerpo.setAlpha(210);
+    fill(cuerpo); circle(ag.x - 4.6, ag.y, 3.4); circle(ag.x + 4.6, ag.y, 3.4);  // brazos
     fill(242, 221, 190); circle(ag.x, ag.y - 1.5, 5.4);          // cabeza
   }
 }
 
 // ---------- estado / panel ----------
 function estadoAula(a) {
-  if (!asignacion[a]) return ocupacion[a] > 0 ? "SIN_RUTA" : "evac";
-  if ((evacCont[a] || 0) >= ocupacion[a]) return "evac";
-  if (corriendo && (spawnCont[a] || 0) > 0) return "trans";
+  const total = ocupacion[a] || 0, ev = evacCont[a] || 0, sal = spawnCont[a] || 0;
+  if (total === 0 || ev >= total) return "evac";
+  if (!asignacion[a] && sal < total) return "SIN_RUTA";   // queda gente dentro y no hay ruta
+  if (sal > 0) return "trans";
   return "pend";
 }
 function claseEstado(a) {
@@ -287,14 +339,22 @@ function claseEstado(a) {
 function actualizarPanel() {
   const aulas = pab.getAulas();
   let dentro = 0, evac = 0, sinruta = 0, distSum = 0, distN = 0;
+  const enAula = {}, sinRutaSet = new Set();
   for (const a of aulas) {
     const e = estadoAula(a);
+    enAula[a] = ocupacion[a] - (spawnCont[a] || 0);
     evac += evacCont[a] || 0;
-    if (e === "SIN_RUTA") sinruta += ocupacion[a];
+    if (e === "SIN_RUTA") { sinruta += enAula[a]; sinRutaSet.add(a); }
     dentro += ocupacion[a] - (evacCont[a] || 0);
     if (asignacion[a]) { distSum += VERA.largoRuta(pab, asignacion[a]); distN++; }
   }
-  const transito = personas.length;
+  const atrapados = personas.filter((p) => p.atrapado).length;
+  sinruta += atrapados;
+  const transito = personas.length - atrapados;
+  const fase = faseActual();
+  const elFase = $("stFase");
+  elFase.textContent = fase.replace("_", " ");
+  elFase.className = "fase " + fase;
   $("stDentro").textContent = dentro;
   $("stTransito").textContent = transito;
   $("stEvac").textContent = evac;
@@ -303,9 +363,11 @@ function actualizarPanel() {
   $("stDist").textContent = (distN ? Math.round(distSum / distN) : 0) + " m";
   $("stAlg").textContent = algoritmo === "BFS" ? "BFS" : "Dijkstra";
 
-  const inv = VERA.verificar(pab, asignacion, carga, ocupacion);
-  setInv("I1", inv.I1); setInv("I2", inv.I2); setInv("I3", inv.I3);
-  setInv("I4", inv.I4); setInv("I5", true);
+  // Panel formal: los 5 invariantes se CALCULAN en cada cuadro (nada fijo)
+  const inv = VERA.verificar(pab, {
+    asignacion, carga, enAula, sinRuta: sinRutaSet, agentes: personas, fase, dentro,
+  });
+  ["I1", "I2", "I3", "I4", "I5"].forEach((k) => setInv(k, inv[k]));
 }
 
 function setInv(k, ok) {
@@ -338,10 +400,11 @@ function distSeg(px, py, x1, y1, x2, y2) {
 function bindUI() {
   $("btnPlay").onclick = () => {
     corriendo = !corriendo;
+    if (corriendo) iniciado = true;               // primer ▶ = alerta sísmica (RF01)
     $("btnPlay").textContent = corriendo ? "⏸ Pausar" : "▶ Iniciar";
     $("btnPlay").classList.toggle("primario", !corriendo);
   };
-  $("btnReset").onclick = () => { reiniciarPersonas(); corriendo = false;
+  $("btnReset").onclick = () => { recomputar(true); corriendo = false;
     $("btnPlay").textContent = "▶ Iniciar"; $("btnPlay").classList.add("primario"); };
 
   document.querySelectorAll("#toggleAlg button").forEach((b) => {

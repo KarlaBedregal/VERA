@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VERA · Simulador de Evacuación Sísmica</title>
   <link rel="stylesheet" href="css/estilo.css" />
-  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <!-- Librerías locales (demo/lib/) para que funcione SIN internet en la feria -->
+  <script src="lib/p5.min.js"></script>
 </head>
 <body>
   <header>
@@ -73,6 +74,8 @@
 
       <div class="card">
         <h2>Estado</h2>
+        <!-- Ciclo de vida (EstadoSist en VDM++ / plantilla Sistema en UPPAAL) -->
+        <div class="fase" id="stFase">INACTIVO</div>
         <div class="stats">
           <div><b id="stDentro">0</b><span>dentro</span></div>
           <div><b id="stTransito">0</b><span>en tránsito</span></div>
@@ -106,7 +109,7 @@
     </aside>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="lib/xlsx.full.min.js"></script>
   <script src="js/datos.js"></script>
   <script src="js/modelo.js"></script>
   <script src="js/sketch.js"></script>
