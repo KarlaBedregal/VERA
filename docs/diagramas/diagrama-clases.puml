@@ -4,6 +4,9 @@
 ' UNSA 2026-B
 ' Render:  plantuml diagrama-clases.puml   (genera PNG)
 '          o extension PlantUML de VS Code
+'
+' Visibilidad:  + public   # protected   - private
+' Las variables de instancia son `protected` en VDM++ (#).
 ' ============================================================
 title VERA — Diagrama de Clases (VDM++)
 
@@ -33,21 +36,26 @@ note bottom of Tipos
 end note
 
 class Pabellon {
-  -nodos : map NodoId to Nodo
-  -tramos : map TramoId to Tramo
+  #nodos : map NodoId to Nodo
+  #tramos : map TramoId to Tramo
   __ operaciones __
   +agregarNodo(n : Nodo)
   +agregarTramo(t : Tramo)
   +bloquearTramo(tid)
   +habilitarTramo(tid)
+  __ consultas (pure) __
+  +getNodos() / getTramos()
   +getSalidas() : set of NodoId
   +getAulas() : set of NodoId
   +getTramosDesde(nid) : set of Tramo
+  +getTramosHabilitadosDesde(nid) : set of Tramo
   +getTramoEntre(o, d) : [Tramo]
   +getAulasPorPiso(piso) : set of NodoId
+  +cantidadNodos() / cantidadTramos() ...
   __ invariantes __
   I-P1 : los extremos de cada tramo existen
   I-P2 : existe al menos una SALIDA
+  id = clave en nodos y tramos
 }
 
 class PabellonUNSA {
@@ -56,26 +64,31 @@ class PabellonUNSA {
 }
 
 class Planificador {
-  -pabellon : Pabellon
-  -carga : map TramoId to nat
+  #pabellon : Pabellon
+  #carga : map TramoId to nat
   __ operaciones __
   +buscarRuta(origen, personas) : [Ruta]
+  +buscarRutaDijkstra(origen, personas) : [Ruta]
   +asignarTodas(ocupacion) : map NodoId to [Ruta]
   +reasignarRuta(aula, ruta, personas) : [Ruta]
-  +reservarCapacidad(ruta, personas)
   +liberarCapacidad(ruta, personas)
+  -reservarCapacidad(ruta, personas)
+  -reconstruirRuta(previo, origen, destino) : Ruta
+  +getCarga() / getCargaTramo(tid) : nat
+  +getCapacidadResidual(tid) : nat
+  +reiniciarCarga()
   __ funciones puras __
   +esRutaValida(...) : bool
   +rutaUsaTramo(ruta, tid, tramos) : bool
 }
 
 class SistemaEvacuacion {
-  -estado : EstadoSist
-  -asignacion : map NodoId to [Ruta]
-  -estadoAula : map NodoId to EstadoAula
-  -ocupacion : map NodoId to nat
-  -pabellon : Pabellon
-  -planif : Planificador
+  #estado : EstadoSist
+  #asignacion : map NodoId to [Ruta]
+  #estadoAula : map NodoId to EstadoAula
+  #ocupacion : map NodoId to nat
+  #pabellon : Pabellon
+  #planif : Planificador
   __ ciclo de vida __
   +activarAlerta()
   +asignarRutas()
@@ -83,8 +96,13 @@ class SistemaEvacuacion {
   +confirmarEvacuada(a)
   +finalizarEvacuacion()
   +finalizarParcial()
+  __ consultas __
+  +getEstado() / getEstadoAula(a) / getOcupacion(a)
+  +getAulasPendientes() / SinRuta() / EnTransito() / Evacuadas()
   __ verificacion __
   +verificarI1() .. verificarI5() : bool
+  +verificarTodosInvariantes() : bool
+  +verificarCargaConsistente() : bool
   __ invariantes I1-I5 (I4, I5 como inv) __
 }
 

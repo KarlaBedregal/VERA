@@ -12,21 +12,19 @@ el diseño del sistema.
 
 > ## ⚠ NOTA IMPORTANTE PARA EL REVISOR FINAL (leer primero)
 >
-> **Este documento describe el DISEÑO PREVISTO de la especificación**, tal como
-> está escrito en los archivos `.vdmpp`. **No es una constancia de que el sistema
-> ya funcione.** La confirmación funcional es responsabilidad de la **revisión
-> final del equipo**, que debe:
+> **Estado de la verificación (2026-12-08).** Lo que este documento describe
+> está comprobado con herramientas, no solo especificado:
 >
-> 1. **Compilar la especificación en Overture** (sin errores de tipo ni de parseo).
-> 2. **Ejecutar los escenarios T1–T13** y comprobar el resultado esperado de cada
->    uno (T9 es especial: debe ser *rechazado* por precondición, no "pasar").
-> 3. **Probar con datos reales** del pabellón (medidas del CSV) y, si existe,
->    con la interfaz gráfica.
-> 4. **Correr el model checking en UPPAAL** (propiedades P1–P7).
+> | Comprobación | Herramienta | Resultado |
+> |---|---|---|
+> | Sintaxis y tipos | VDMJ 4.7.0 (motor de Overture) | 0 errores |
+> | Escenarios T1–T13 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
+> | Trazas combinatorias TC1–TC6 | VDMJ (Combinatorial Testing) | 477/477 casos |
+> | Obligaciones de prueba | VDMJ `pog` | 264 generadas |
+> | Propiedades P1–P10 | UPPAAL 5.0.0 (`verifyta`) | 10/10; experimento de error con contraejemplo |
 >
-> Todo lo que este documento afirma sobre el comportamiento del sistema debe
-> entenderse como "así está especificado y así *debería* comportarse", **pendiente
-> de validación por el revisor final**.
+> **Pendiente:** cargar las **medidas reales** del pabellón (hoy hay largos de
+> referencia, ver §7). Los límites del enfoque están en la §8.
 
 ---
 
@@ -260,34 +258,53 @@ Cómo ejecutar (resumen): en Overture, seleccionar la clase `Test`, lanzar como
 es **sin error** en todos, salvo `T9_forzarViolacion()`, que debe fallar por
 precondición.
 
-### 6.2. Model checking en UPPAAL (propiedades P1–P7)
+### 6.2. Trazas combinatorias TC1–TC6 (clase `Traces`)
+
+Generan automáticamente **477 secuencias** de acciones (bloquear tramos, confirmar
+aulas, cerrar) en todos los órdenes posibles, incluidos los "raros" que nadie
+escribiría a mano. Tras **cada paso** se comprueban I1–I5 y la **conservación de
+carga** (la carga de cada tramo es exactamente la suma de las aulas que lo usan).
+
+| Traza | Casos | Qué explora |
+|---|---|---|
+| **TC1–TC4** | 6 | Flujo nominal y bloqueos puntuales de escalera y salidas. |
+| **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7, en cualquier orden. |
+| **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquier tramo: el sistema **siempre** llega a `FINALIZADO` o `FINALIZADO_PARCIAL`. |
+
+### 6.3. Model checking en UPPAAL (propiedades P1–P10)
 
 UPPAAL verifica de forma **exhaustiva** (todos los estados alcanzables) que el
 sistema concurrente satisface las propiedades. El modelo abstrae el pabellón a su
 **cuello de botella crítico**: dos aulas del piso 1 que descienden por una única
-escalera compartida y salen por una puerta, con capacidades reducidas pero
-preservando la contención esencial (`2 × 80 = 160 > 150`), de modo que las dos
-aulas no pueden descender a la vez.
+escalera compartida y salen por una puerta. Las capacidades son las **reales** de la
+A.130 (escalera 150, puerta 200); la contención se logra con 80 personas por aula
+(`2 × 80 = 160 > 150`), así que las dos aulas no pueden bajar a la vez. El entorno
+puede bloquear la escalera **antes o durante** la evacuación.
 
-| Prop. | Significado | Invariante VDM++ | Esperado |
+| Prop. | Significado | Relación con VDM++ | Resultado |
 |---|---|---|---|
 | **P1** Seguridad de aforo | La carga nunca supera la capacidad de escalera ni de salida. | I2 | satisfecha |
-| **P2** No usar tramo bloqueado | Si la escalera está bloqueada, ningún aula está en ella. | I3 | satisfecha |
-| **P3** Sin interbloqueo espurio | Todo estado sin salida es un estado final legítimo (FINALIZADO / FINALIZADO_PARCIAL). | — | satisfecha |
-| **P4** Progreso de evacuación | Estando en `EVACUANDO`, se llega eventualmente a un estado final (*vivacidad*). | I4 | satisfecha |
+| **P2** No usar tramo bloqueado | Si la escalera está bloqueada, nadie está en ella (aunque el bloqueo llegue con gente bajando). | I3 | satisfecha |
+| **P3** Sin interbloqueo espurio | Todo estado sin salida es un estado final legítimo. | — | satisfecha |
+| **P4** Progreso de evacuación | Estando en `EVACUANDO`, siempre se llega a un estado final (*vivacidad*). | traza TC6 | satisfecha |
 | **P5** Finalización segura | `FINALIZADO` implica que todas las aulas evacuaron. | I5 | satisfecha |
 | **P6** Alcanzabilidad plena | Existe una ejecución que llega a `FINALIZADO`. | — | satisfecha |
-| **P7** Alcanzabilidad parcial | Existe una ejecución que llega a `FINALIZADO_PARCIAL` (con bloqueo). | — | satisfecha |
+| **P7** Alcanzabilidad parcial | Existe una ejecución que llega a `FINALIZADO_PARCIAL`. | — | satisfecha |
+| **P8** Bloqueo en plena evacuación | Es alcanzable el caso mixto: un aula evacua y la otra queda sin ruta. | RF03 | satisfecha |
+| **P9** SIN_RUTA justificado | Un aula solo queda sin ruta si la escalera está bloqueada. | I3 | satisfecha |
+| **P10** Cierre parcial seguro | `FINALIZADO_PARCIAL` solo con aulas sin ruta y el resto evacuado. | I5 | satisfecha |
 
 - **P1** es *safety* (algo malo nunca ocurre); **P4** es *liveness* (algo bueno
-  ocurre eventualmente). **P6/P7** son comprobaciones de cordura que evitan que las
+  ocurre eventualmente). **P6–P8** son comprobaciones de cordura que evitan que las
   propiedades `A[]` se cumplan "vacuamente".
+- **P4 no es I4.** I4 es un invariante de estado; P4 es una propiedad de progreso
+  que VDM++ no puede expresar como invariante. Su contraparte en VDM++ es TC6.
 - **Experimento de error:** `VERA_sin_guarda.xml` elimina la guarda de capacidad;
   entonces P1 **falla** y UPPAAL da un contraejemplo con `carga_esc = 160 > 150`.
   Esto demuestra que la guarda de capacidad (equivalente a la cláusula de capacidad
   de `esRutaValida`) es **necesaria** para la seguridad.
 
-Detalle completo y comandos (`verifyta`) en `uppaal/README.md`.
+Salida real en `uppaal/resultados.txt`; detalle y comandos en `uppaal/README.md`.
 
 ---
 
@@ -328,22 +345,37 @@ elemento_id, tipo, piso, descripcion, ancho_m, largo_m, capacidad_A130, notas
 
 ---
 
-> ## ⚠ RECORDATORIO FINAL — VALIDACIÓN PENDIENTE
->
-> Este documento describe el **diseño previsto** de VERA según la especificación
-> VDM++. **La confirmación de que todo funciona la da la revisión final del
-> equipo**, que debe:
->
-> - **compilar** la especificación en **Overture** sin errores;
-> - **ejecutar T1–T13** y comprobar cada resultado esperado (incluido el rechazo
->   por precondición de T9);
-> - **probar con datos reales** (medidas del CSV) y con la **interfaz gráfica** si
->   está disponible;
-> - **verificar P1–P7** en **UPPAAL**.
->
-> Hasta que esa revisión se complete, lo aquí descrito es el **comportamiento
-> especificado y esperado**, no una validación funcional confirmada.
+## 8. Limitaciones
+
+Lo que la verificación **no** cubre, dicho explícitamente (sección lista para el
+artículo):
+
+1. **Interpretación de "capacidad".** La A.130 da un número de personas por ancho
+   de tramo. VERA lo interpreta como **ocupación simultánea**: al pasar un aula, su
+   carga se libera. La lectura alternativa (capacidad *total* de la evacuación) es
+   más conservadora y daría más aulas `SIN_RUTA`. Se eligió la simultánea por ser
+   coherente con el flujo real y con el modelo UPPAAL.
+2. **Aulas como bloques.** Cada aula se mueve como una unidad (todas sus personas
+   siguen la misma ruta); no se modela el flujo individual ni la velocidad de las
+   personas. La demo sí anima personas, pero es ilustrativa, no formal.
+3. **Sin tiempo.** Ni VDM++ ni UPPAAL usan relojes: se verifica que la evacuación
+   **termina** y respeta el aforo, no **cuánto tarda**. Estimar tiempos (p. ej. con
+   relojes de UPPAAL o la fórmula de flujo de la A.130) es trabajo futuro.
+4. **Abstracción de UPPAAL.** El model checking cubre el núcleo de contención (2
+   aulas, 1 escalera, 1 salida, un bloqueo). El pabellón completo se valida con
+   escenarios y trazas en VDM++, que son pruebas extensas pero **no exhaustivas**.
+5. **Bloqueos irreversibles.** Un tramo bloqueado no se rehabilita durante la
+   evacuación (no hay reasignación por desbloqueo).
+6. **Ruta asignada ≠ ruta óptima global.** La asignación es voraz por prioridad
+   (estilo CCRP: piso alto, luego mayor ocupación). Puede dejar `SIN_RUTA` a un
+   aula que con otro reparto sí cabría; no se garantiza el óptimo.
+7. **Datos.** Los largos de varios tramos son valores de referencia hasta tener las
+   mediciones de campo; afectan a qué ruta elige Dijkstra, no a la seguridad (la
+   capacidad depende del ancho).
+8. **Obligaciones de prueba.** Las 264 obligaciones del POG se generaron, pero no
+   se descargaron con un demostrador; su cumplimiento se respalda con pruebas, no
+   con demostración.
 
 ---
 
-*VERA · UNSA 2026-B · Documento de funcionamiento (diseño previsto, pendiente de validación por revisión final).*
+*VERA · UNSA 2026-B · Documento de funcionamiento.*

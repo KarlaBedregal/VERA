@@ -170,14 +170,14 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 | Modelo VDM++ (6 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
 | Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra activo por defecto. |
 | Tests T1–T13 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
-| Obligaciones de prueba (POG) | 264 generadas por VDMJ (65 *map apply*, 60 *loop invariant*, 58 *subtype*, 34 de precondición, 22 de invariante de estado, …). |
+| Obligaciones de prueba (POG) | 264 generadas por VDMJ (65 *map apply*, 60 *loop invariant*, 58 *subtype*, 34 de precondición, 22 de invariante de estado, …). Respaldadas por pruebas; no se descargaron con un demostrador. |
 | Trazas TC1–TC6 | **Pasan** los **477 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
 | Model checking UPPAAL (P1–P10 + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
-| Diagramas UML | Generados (clases y estados). |
+| Diagramas UML | Fuentes `.puml` alineadas con el código (visibilidades, Dijkstra, `FINALIZADO_PARCIAL`). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
 | **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T13 sin error. |
 
-> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P10 fueron comprobadas por *model checking* en UPPAAL.
+> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P10 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad simultánea, aulas como bloque, sin tiempo, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
