@@ -5,9 +5,9 @@
 -- Marco metodológico: NIST TN 1822 (Ronchi et al., 2013)
 -- Componentes verificados:
 --   · Uso de salidas        → T1, T6
---   · Disponibilidad rutas  → T2, T3, T6, T7
---   · Restricciones flujo   → T4, T5
---   · Seguridad             → T9
+--   · Disponibilidad rutas  → T2, T3, T6, T7, T12
+--   · Restricciones flujo   → T4, T5, T13
+--   · Seguridad             → T9, T11
 --   · Escalabilidad         → T8
 --   · Distancia real (RF04) → T10  (Dijkstra por metros vs BFS por tramos)
 --
@@ -36,6 +36,28 @@ operations
   private asegurar: bool ==> ()
   asegurar(cond) ==
     if not cond then error;
+
+  -- cargaConsistente: conservación de la carga. La carga de cada
+  -- tramo debe ser EXACTAMENTE la suma de ocupantes de las aulas
+  -- cuya ruta asignada pasa por él. Detecta fugas de capacidad
+  -- (reservas que no se liberaron al reasignar o evacuar), que I2
+  -- no ve porque solo exige carga <= capacidad.
+  private cargaConsistente: Planificador * SistemaEvacuacion * Pabellon ==> bool
+  cargaConsistente(pl, se, pb) ==
+  (
+    dcl ok   : bool := true;
+    dcl tm   : map Tipos`TramoId to Tipos`Tramo := pb.getTramos();
+    dcl asig : map Tipos`NodoId to [Tipos`Ruta] := se.getTodasAsignaciones();
+    for all tid in set dom tm do
+    (
+      dcl suma : nat := 0;
+      for all a in set dom asig do
+        if asig(a) <> nil and pl.rutaUsaTramo(asig(a), tid, tm)
+        then suma := suma + se.getOcupacion(a);
+      if pl.getCargaTramo(tid) <> suma then ok := false
+    );
+    return ok
+  );
 
 -- ============================================================
 -- T1: Evacuación normal — componente "Uso de salidas"
@@ -113,7 +135,10 @@ operations
     -- Invariantes de seguridad
     asegurar(se.verificarI1());
     asegurar(se.verificarI2());
-    asegurar(se.verificarI4())
+    asegurar(se.verificarI4());
+
+    -- La reasignación no deja capacidad "fantasma" reservada
+    asegurar(cargaConsistente(pl, se, pb))
   );
 
 -- ============================================================
@@ -545,6 +570,144 @@ operations
 
     -- La ruta de Dijkstra tiene MÁS tramos pero MENOS metros: eso es RF04
     asegurar(len rutaDij > len rutaBFS)
+  );
+
+-- ============================================================
+-- T11: Ciclo de vida completo — componente "Seguridad" (RF05)
+-- ============================================================
+--  Escenario: PabellonUNSA, 30 personas/aula. Se confirman todas
+--             las aulas EN_TRANSITO y se finaliza.
+--  Esperado : al confirmar todas, ocupación total 0 y TODA la
+--             carga de los tramos liberada; finalizarEvacuacion
+--             se acepta → FINALIZADO; I1–I5 se cumplen.
+  public T11_cicloCompleto: () ==> ()
+  T11_cicloCompleto() ==
+  (
+    dcl pb : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl enTransito : set of Tipos`NodoId;
+    pb.inicializar();
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+
+    se.activarAlerta();
+    se.asignarRutas();
+
+    -- Confirmar la salida de todas las aulas en tránsito
+    enTransito := se.getAulasEnTransito();
+    asegurar(enTransito = pb.getAulas());
+    for all a in set enTransito do
+      se.confirmarEvacuada(a);
+
+    -- Nadie adentro y toda la capacidad reservada fue liberada
+    asegurar(se.totalOcupantes() = 0);
+    asegurar(forall c in set rng pl.getCarga() & c = 0);
+
+    -- Sin aulas SIN_RUTA corresponde el cierre COMPLETO
+    asegurar(se.getAulasSinRuta() = {});
+    se.finalizarEvacuacion();
+    asegurar(se.getEstado() = <FINALIZADO>);
+    asegurar(se.verificarTodosInvariantes())
+  );
+
+-- ============================================================
+-- T12: Finalización parcial — "Disponibilidad de rutas"
+-- ============================================================
+--  Escenario: como T3, se bloquean ambas escaleras del piso 2
+--             (2261 y 2262): sus 4 aulas quedan SIN_RUTA. Se
+--             confirman todas las aulas que SÍ tenían ruta.
+--  Esperado : finalizarEvacuacion NO es aplicable (hay 120
+--             personas adentro), pero finalizarParcial sí →
+--             FINALIZADO_PARCIAL; I5 (parcial) se cumple: toda
+--             aula con gente está SIN_RUTA (requiere rescate).
+  public T12_finalizacionParcial: () ==> ()
+  T12_finalizacionParcial() ==
+  (
+    dcl pb : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl enTransito : set of Tipos`NodoId;
+    pb.inicializar();
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+
+    se.activarAlerta();
+    se.asignarRutas();
+    se.bloquearTramo(2261);
+    se.bloquearTramo(2262);
+
+    -- Evacuar todo lo que tiene ruta
+    enTransito := se.getAulasEnTransito();
+    for all a in set enTransito do
+      se.confirmarEvacuada(a);
+
+    -- Quedan exactamente las 4 aulas del piso 2 (120 personas)
+    asegurar(se.getAulasSinRuta() = pb.getAulasPorPiso(2));
+    asegurar(se.totalOcupantes() = 120);
+
+    -- La precondición de finalizarEvacuacion es FALSA (I5):
+    asegurar(exists a in set pb.getAulas() &
+               se.getEstadoAula(a) <> <EVACUADA> and
+               se.getOcupacion(a) > 0);
+
+    -- ... pero el cierre parcial sí está permitido
+    se.finalizarParcial();
+    asegurar(se.getEstado() = <FINALIZADO_PARCIAL>);
+    asegurar(se.verificarI5())
+  );
+
+-- ============================================================
+-- T13: Reasignación con prioridad CCRP — "Restricciones de flujo"
+-- ============================================================
+--  Escenario: tras asignarRutas se bloquea la escalera A inferior
+--             (2161, piso 1 → piso 0). Todas las aulas que bajaban
+--             por ella deben ir por la escalera B (2162), que NO
+--             tiene capacidad para todas.
+--  Esperado : la capacidad que queda en 2162 se entrega primero a
+--             las aulas del PISO MÁS ALTO (piso 2): si alguna aula
+--             del piso 2 quedó SIN_RUTA, ninguna aula afectada del
+--             piso 1 pudo quedarse con ruta. Además I2 (aforo) e
+--             I3 (sin bloqueados) se cumplen.
+  public T13_reasignacionCCRP: () ==> ()
+  T13_reasignacionCCRP() ==
+  (
+    dcl pb : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl afectadasP1 : set of Tipos`NodoId;
+    dcl sinRutaP2   : set of Tipos`NodoId;
+    pb.inicializar();
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+
+    se.activarAlerta();
+    se.asignarRutas();
+
+    -- Aulas del piso 1 cuya ruta baja por la escalera 2161
+    afectadasP1 := {a | a in set pb.getAulasPorPiso(1) &
+                        se.getAsignacion(a) <> nil and
+                        pl.rutaUsaTramo(se.getAsignacion(a), 2161, pb.getTramos())};
+
+    se.bloquearTramo(2161);
+
+    sinRutaP2 := {a | a in set pb.getAulasPorPiso(2) &
+                      se.getEstadoAula(a) = <SIN_RUTA>};
+
+    -- El escenario realmente está limitado por capacidad
+    asegurar(se.getAulasSinRuta() <> {});
+
+    -- Prioridad CCRP: piso 2 antes que piso 1
+    asegurar(sinRutaP2 <> {} =>
+               forall a in set afectadasP1 & se.getEstadoAula(a) = <SIN_RUTA>);
+
+    -- La escalera B inferior queda usada al máximo sin superarlo
+    asegurar(pl.getCargaTramo(2162) <= 150);
+
+    -- Sin fugas: la carga de las rutas abandonadas se liberó
+    asegurar(cargaConsistente(pl, se, pb));
+    asegurar(se.verificarI1() and se.verificarI2() and
+             se.verificarI3() and se.verificarI4())
   );
 
 end Test

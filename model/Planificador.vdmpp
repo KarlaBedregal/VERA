@@ -80,7 +80,7 @@ operations
   --   El primer nodo SALIDA que se alcanza termina la búsqueda
   --   (propiedad BFS: es el de menor número de tramos).
   --
-  -- Pre : el nodo origen existe en el grafo.
+  -- Pre : el nodo origen existe en el grafo y no es una salida.
   -- Post: si el resultado no es nil, cumple esRutaValida.
   -- ----------------------------------------------------------
   public buscarRuta: Tipos`NodoId * nat ==> [Tipos`Ruta]
@@ -122,7 +122,10 @@ operations
       );
       return resultado
     )
-  pre  origen in set dom pabellon.getNodos()
+  pre  origen in set dom pabellon.getNodos() and
+       -- el origen no es una salida: así toda ruta tiene >= 2 nodos
+       -- (lo exige la precondición de esRutaValida en la post)
+       origen not in set pabellon.getSalidas()
   post RESULT <> nil =>
          esRutaValida(RESULT,
                       pabellon.getTramos(),
@@ -144,7 +147,7 @@ operations
   -- campo `longitud` de cada tramo. Una ruta con más tramos pero
   -- físicamente más corta en metros resulta preferida.
   --
-  -- Pre : el nodo origen existe en el grafo.
+  -- Pre : el nodo origen existe en el grafo y no es una salida.
   -- Post: si el resultado no es nil, cumple esRutaValida.
   -- ----------------------------------------------------------
   public buscarRutaDijkstra: Tipos`NodoId * nat ==> [Tipos`Ruta]
@@ -195,7 +198,10 @@ operations
       );
       return resultado
     )
-  pre  origen in set dom pabellon.getNodos()
+  pre  origen in set dom pabellon.getNodos() and
+       -- el origen no es una salida: así toda ruta tiene >= 2 nodos
+       -- (lo exige la precondición de esRutaValida en la post)
+       origen not in set pabellon.getSalidas()
   post RESULT <> nil =>
          esRutaValida(RESULT,
                       pabellon.getTramos(),
@@ -364,7 +370,8 @@ operations
 
     return nuevaRuta
   )
-  pre aula in set dom pabellon.getNodos();
+  pre aula in set dom pabellon.getNodos() and
+      aula not in set pabellon.getSalidas();
 
 -- ============================================================
 -- CONSULTORES

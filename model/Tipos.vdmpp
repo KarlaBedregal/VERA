@@ -74,11 +74,15 @@ types
   public EstadoAula = <PENDIENTE> | <EN_TRANSITO> | <EVACUADA> | <SIN_RUTA>;
 
   -- ─── Estado global del sistema ────────────────────────────
-  -- INACTIVO   : estado normal, sin alerta activa
-  -- ALERTA     : señal sísmica recibida, pendiente de asignar rutas
-  -- EVACUANDO  : rutas asignadas, evacuación en curso
-  -- FINALIZADO : todas las aulas evacuadas, proceso cerrado
-  public EstadoSist = <INACTIVO> | <ALERTA> | <EVACUANDO> | <FINALIZADO>;
+  -- INACTIVO           : estado normal, sin alerta activa
+  -- ALERTA             : señal sísmica recibida, pendiente de asignar rutas
+  -- EVACUANDO          : rutas asignadas, evacuación en curso
+  -- FINALIZADO         : todas las aulas evacuadas, proceso cerrado
+  -- FINALIZADO_PARCIAL : todas las aulas con ruta fueron evacuadas, pero
+  --                      quedan aulas SIN_RUTA con ocupantes (requieren
+  --                      rescate). Equivale al estado homónimo en UPPAAL.
+  public EstadoSist = <INACTIVO> | <ALERTA> | <EVACUANDO> |
+                      <FINALIZADO> | <FINALIZADO_PARCIAL>;
 
 -- ============================================================
 -- RECORDS

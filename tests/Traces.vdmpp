@@ -44,7 +44,8 @@ operations
   --
   -- Estructura (nodos):
   --   Piso 1: AulaA(11), AulaB(12), Pasillo(15), Descanso(16)
-  --   Piso 0: AulaA(1),  AulaB(2),  Pasillo(5),  S1(91), S2(92)
+  --   Piso 0: AulaA(1),  AulaB(2),  Pasillo(5),  S1(111), S2(112)
+  --   (salidas = nPisos*10 + 91/92, con nPisos = 2)
   --
   -- Tramos de prueba:
   --   T10011: AulaA_p1 → Pasillo_p1  (PUERTA 1.00m)
