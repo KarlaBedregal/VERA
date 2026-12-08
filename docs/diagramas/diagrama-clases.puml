@@ -82,9 +82,10 @@ class SistemaEvacuacion {
   +bloquearTramo(tid)
   +confirmarEvacuada(a)
   +finalizarEvacuacion()
+  +finalizarParcial()
   __ verificacion __
   +verificarI1() .. verificarI5() : bool
-  __ invariantes I1-I5 __
+  __ invariantes I1-I5 (I4, I5 como inv) __
 }
 
 class GeneradorPabellon {

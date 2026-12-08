@@ -24,7 +24,7 @@ El modelo se organiza en **seis clases**, separadas en una capa de **datos** (to
 | **`PabellonUNSA`** | Datos | Subclase de `Pabellon` con la **instancia de referencia**: 3 pisos, 4 aulas por piso, 2 escaleras y 2 salidas, dimensionada con los mínimos A.130. Es el escenario principal de validación. |
 | **`GeneradorPabellon`** | Datos | Genera pabellones de **N pisos** paramétricamente para pruebas de **escalabilidad**, con la misma topología por piso. |
 | **`Planificador`** | Lógica | Núcleo de ruteo: predicado `esRutaValida`, búsqueda **BFS** (`buscarRuta`) y **Dijkstra por distancia real** (`buscarRutaDijkstra`), asignación masiva estilo CCRP (`asignarTodas`) y gestión de carga/capacidad de los tramos (reserva, liberación y reasignación). |
-| **`SistemaEvacuacion`** | Lógica | Orquesta el **ciclo de vida** de la evacuación (`INACTIVO → ALERTA → EVACUANDO → FINALIZADO`) y concentra los **invariantes de seguridad I1–I5**, cada uno con su operación `verificarIx`. |
+| **`SistemaEvacuacion`** | Lógica | Orquesta el **ciclo de vida** de la evacuación (`INACTIVO → ALERTA → EVACUANDO → FINALIZADO` / `FINALIZADO_PARCIAL`) y concentra los **invariantes de seguridad I1–I5**, cada uno con su operación `verificarIx`. |
 
 ---
 
@@ -50,8 +50,8 @@ Son las garantías formales del sistema. Están documentados en `SistemaEvacuaci
 | **I1** | Toda ruta asignada (no `nil`) cumple `esRutaValida`: termina en una salida, pasa solo por tramos habilitados y respeta la capacidad residual. El sistema nunca dirige a nadie a una ruta insegura. |
 | **I2** | Ningún tramo supera su **capacidad A.130**: se respeta siempre el aforo del RNE. |
 | **I3** | Ninguna ruta asignada pasa por un **tramo bloqueado**. Verificado explícitamente con `verificarI3` (además de quedar implícito en I1, que exige tramos `HABILITADO`). |
-| **I4** | Durante `EVACUANDO`, toda aula con ocupantes tiene **ruta asignada o está en `SIN_RUTA`**: no hay aulas en estado indeterminado. |
-| **I5** | `FINALIZADO` implica que la **ocupación de toda aula es 0**: la evacuación no puede cerrarse con personas adentro (lo fuerza la precondición de `finalizarEvacuacion`). |
+| **I4** | Durante `EVACUANDO`, toda aula con ocupantes tiene **ruta asignada o está en `SIN_RUTA`**: no hay aulas en estado indeterminado. Es un **`inv` de estado**: el intérprete lo comprueba tras cada operación. |
+| **I5** | `FINALIZADO` implica que la **ocupación de toda aula es 0**, y `FINALIZADO_PARCIAL` implica que **toda aula con ocupantes está `SIN_RUTA`** (requiere rescate). También es un **`inv` de estado**. No se puede cerrar con personas que sí tenían ruta (lo fuerzan las precondiciones de `finalizarEvacuacion`). |
 
 ---
 
@@ -90,7 +90,7 @@ El **experimento de error** (`VERA_sin_guarda.xml`) elimina la guarda de capacid
 Las fuentes PlantUML (`.puml`), las versiones Mermaid editables y los PNG renderizados están en **[`docs/diagramas/`](docs/diagramas/)**:
 
 - **Diagrama de clases** — las 6 clases en sus dos capas, herencia y agregaciones.
-- **Diagrama de estados — Sistema** — ciclo de vida `INACTIVO → ALERTA → EVACUANDO → FINALIZADO`.
+- **Diagrama de estados — Sistema** — ciclo de vida `INACTIVO → ALERTA → EVACUANDO → FINALIZADO` / `FINALIZADO_PARCIAL`.
 - **Diagrama de estados — Aula** — estados `PENDIENTE → EN_TRANSITO → EVACUADA` / `SIN_RUTA`.
 
 ---
@@ -114,7 +114,7 @@ Al ser independiente de los datos, sustituir las mediciones de referencia por la
 
 1. El repositorio incluye el archivo **`.project`** de Overture. Importarlo con *File → Import → Existing Projects into Workspace* (o abrir la carpeta con la extensión **VDM VSCode**).
 2. Verificar que `model/*.vdmpp` compila sin errores (el proyecto se compila con el *builder* de Overture VDM++).
-3. Correr los **tests T1–T10** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
+3. Correr los **tests T1–T13** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
 
 **Verificación por línea de comandos** (Git Bash; usa el VDMJ que trae la extensión VDM VSCode):
 
@@ -136,6 +136,9 @@ java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp -e "new Test().T1_evacuacio
 | **T8** | Escalabilidad con `GeneradorPabellon` (N pisos). |
 | **T9** | Intento de finalizar con gente adentro: la precondición (I5) **debe rechazar** la operación (`T9_finalizarConGente` / `T9_forzarViolacion`). |
 | **T10** | Dijkstra vs BFS: la ruta de Dijkstra tiene **más tramos pero menos metros** (RF04). |
+| **T11** | Ciclo completo: se confirman todas las aulas, la carga vuelve a 0 y `finalizarEvacuacion` → `FINALIZADO` (RF05). |
+| **T12** | Finalización parcial: con el piso 2 incomunicado, `finalizarEvacuacion` no aplica pero `finalizarParcial` sí → `FINALIZADO_PARCIAL`. |
+| **T13** | Reasignación CCRP: al bloquear la escalera 2161 la capacidad restante va primero al piso más alto, sin fugas de carga. |
 
 ### Model checking (UPPAAL)
 
@@ -149,14 +152,15 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 |---|---|
 | Modelo VDM++ (6 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
 | Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra activo por defecto. |
-| Tests T1–T10 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
+| Tests T1–T13 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
+| Obligaciones de prueba (POG) | 264 generadas por VDMJ (65 *map apply*, 60 *loop invariant*, 58 *subtype*, 34 de precondición, 22 de invariante de estado, …). |
 | Trazas TC1–TC4 | **Pasan** (6 casos generados). |
 | Model checking UPPAAL (P1–P7 + error) | Verificado formalmente. |
 | Diagramas UML | Generados (clases y estados). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
-| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T10 sin error. |
+| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T13 sin error. |
 
-> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T10 y trazas TC1–TC4 se ejecutan correctamente; las propiedades P1–P7 fueron comprobadas por *model checking* en UPPAAL.
+> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y trazas TC1–TC4 se ejecutan correctamente; las propiedades P1–P7 fueron comprobadas por *model checking* en UPPAAL.
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
@@ -174,7 +178,7 @@ VERA/
 │   ├── Planificador.vdmpp      # BFS + Dijkstra (RF04) + asignación estilo CCRP
 │   └── SistemaEvacuacion.vdmpp # Ciclo de vida e invariantes de seguridad I1–I5
 ├── tests/
-│   ├── Test.vdmpp              # Escenarios T1–T10
+│   ├── Test.vdmpp              # Escenarios T1–T13
 │   └── Traces.vdmpp            # Pruebas combinatorias
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
 │   ├── VERA.xml                # Modelo principal (P1–P7)

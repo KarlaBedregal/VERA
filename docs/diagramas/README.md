@@ -17,7 +17,7 @@ un `Planificador`.
 
 ![Estados del sistema](VERA-estados-sistema.png)
 
-Ciclo de vida `INACTIVO → ALERTA → EVACUANDO → FINALIZADO` (tipo `EstadoSist`).
+Ciclo de vida `INACTIVO → ALERTA → EVACUANDO → FINALIZADO` / `FINALIZADO_PARCIAL` (tipo `EstadoSist`).
 Durante `EVACUANDO`, `bloquearTramo` y `confirmarEvacuada` son transiciones
 internas (reasignación y liberación de capacidad).
 
@@ -51,7 +51,9 @@ stateDiagram-v2
     EVACUANDO --> EVACUANDO : bloquearTramo(tid)
     EVACUANDO --> EVACUANDO : confirmarEvacuada(a)
     EVACUANDO --> FINALIZADO : finalizarEvacuacion() [I5]
+    EVACUANDO --> FINALIZADO_PARCIAL : finalizarParcial() [I5]
     FINALIZADO --> [*]
+    FINALIZADO_PARCIAL --> [*]
 ```
 
 ### Estados del aula
