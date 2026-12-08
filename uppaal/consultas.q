@@ -1,7 +1,7 @@
 /*
  * ============================================================
  * VERA - Consultas de verificacion (Entregable 4)
- * Propiedades P1-P5 para el modelo uppaal/VERA.xml
+ * Propiedades P1-P10 para el modelo uppaal/VERA.xml
  *
  * Uso con la CLI de UPPAAL:
  *   verifyta -t0 VERA.xml consultas.q
@@ -16,7 +16,9 @@
 A[] carga_esc <= CAP_ESC && carga_sal <= CAP_SAL
 
 /* P2 - No uso de tramo bloqueado (Invariante I3)
-   Si la escalera esta bloqueada, ningun aula transita por ella.
+   Si la escalera esta bloqueada, ningun aula transita por ella,
+   incluso si el bloqueo ocurre con gente bajando: el canal
+   broadcast `bloqueo` la desaloja en el mismo paso.
    Resultado esperado: SATISFECHA. */
 A[] esc_bloqueada imply (not A1.EnEscalera && not A2.EnEscalera)
 
@@ -28,8 +30,9 @@ A[] esc_bloqueada imply (not A1.EnEscalera && not A2.EnEscalera)
    Resultado esperado: SATISFECHA. */
 A[] deadlock imply (sistema.FINALIZADO or sistema.FINALIZADO_PARCIAL)
 
-/* P4 - Progreso de la evacuacion (Invariante I4)
-   Toda evacuacion en curso alcanza siempre una finalizacion.
+/* P4 - Progreso de la evacuacion (vivacidad)
+   Toda evacuacion en curso alcanza siempre una finalizacion,
+   con o sin bloqueo. Contraparte VDM++: traza TC6_CierreSiempre.
    Resultado esperado: SATISFECHA. */
 sistema.EVACUANDO --> (sistema.FINALIZADO or sistema.FINALIZADO_PARCIAL)
 
@@ -46,7 +49,25 @@ A[] sistema.FINALIZADO imply evacuadas == N_AULAS
 E<> sistema.FINALIZADO
 
 /* P7 - Alcanzabilidad de FINALIZADO_PARCIAL
-   Confirma que el caso con aulas SIN_RUTA (incluido el caso mixto:
-   una aula evacua y otra queda sin ruta) es alcanzable.
+   Confirma que el caso con aulas SIN_RUTA es alcanzable.
    Resultado esperado: SATISFECHA. */
 E<> sistema.FINALIZADO_PARCIAL
+
+/* P8 - Bloqueo en plena evacuacion (RF03)
+   Es alcanzable el caso MIXTO: una aula alcanza a evacuar y la
+   otra queda sin ruta. Solo es posible si la escalera se bloquea
+   DURANTE la evacuacion (no antes).
+   Resultado esperado: SATISFECHA. */
+E<> (A1.Evacuada && A2.SinRuta)
+
+/* P9 - SIN_RUTA justificado
+   Un aula solo queda sin ruta si la escalera esta bloqueada; la
+   falta temporal de capacidad nunca abandona a nadie (se espera).
+   Resultado esperado: SATISFECHA. */
+A[] ((A1.SinRuta || A2.SinRuta) imply esc_bloqueada)
+
+/* P10 - Finalizacion parcial segura (Invariante I5 extendido)
+   El cierre parcial solo ocurre si de verdad hay aulas sin ruta
+   y todas las demas ya evacuaron.
+   Resultado esperado: SATISFECHA. */
+A[] sistema.FINALIZADO_PARCIAL imply (sin_ruta > 0 && evacuadas + sin_ruta == N_AULAS)

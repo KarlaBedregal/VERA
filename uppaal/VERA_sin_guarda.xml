@@ -5,34 +5,37 @@
 // ============================================================
 // VERA - Modelo UPPAAL CON ERROR INYECTADO (Entregable 4)
 //
-// Variante del modelo VERA.xml en la que se ELIMINA la guarda
-// de capacidad de la escalera en la plantilla Aula:
+// Copia EXACTA de VERA.xml salvo UNA guarda: se elimina la
+// clausula de capacidad de la escalera en la plantilla Aula:
 //
 //   Original : evacuando &amp;&amp; !esc_bloqueada &amp;&amp; carga_esc + OCUP &lt;= CAP_ESC
 //   Con error: evacuando &amp;&amp; !esc_bloqueada
 //
-// Esto corresponde a eliminar la clausula de capacidad residual
-// de la funcion esRutaValida en VDM++. Se espera que la consulta
-// P1 (aforo) FALLE y que UPPAAL devuelva una traza contraejemplo
-// en la que ambas aulas descienden a la vez: carga_esc = 160 &gt; 150.
+// Equivale a borrar la clausula de capacidad residual de
+// esRutaValida en VDM++. Se espera que P1 (aforo) FALLE y que
+// UPPAAL devuelva un contraejemplo en el que ambas aulas bajan
+// a la vez: carga_esc = 160 &gt; 150.
 // ============================================================
 
-const int N_AULAS = 2;
-const int OCUP    = 80;
-const int CAP_ESC = 150;
-const int CAP_SAL = 200;
+const int N_AULAS = 2;      // aulas de piso 1 (cuello de botella escalera)
+const int OCUP    = 80;     // personas por aula
+const int CAP_ESC = 150;    // escalera 1.20 m  -> floor(1.20/0.008) = 150 (A.130)
+const int CAP_SAL = 200;    // salida   1.00 m  -> floor(1.00/0.005) = 200 (A.130)
 
-int carga_esc = 0;
-int carga_sal = 0;
-int evacuadas = 0;
-int sin_ruta  = 0;
+int carga_esc = 0;          // carga actual de la escalera (Planificador.carga)
+int carga_sal = 0;          // carga actual de la salida
+int evacuadas = 0;          // numero de aulas en estado EVACUADA
+int sin_ruta  = 0;          // numero de aulas en estado SIN_RUTA
 
-bool evacuando     = false;
-bool esc_bloqueada = false;
+bool evacuando     = false; // SistemaEvacuacion.estado = EVACUANDO
+bool esc_bloqueada = false; // Tramo escalera.estado    = BLOQUEADO
 
-broadcast chan alerta;
+broadcast chan alerta;      // senal sismica -> activarAlerta()
+broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
+                            // -> SistemaEvacuacion.bloquearTramo (RF03)
 	</declaration>
 
+	<!-- ================= PLANTILLA SISTEMA ================= -->
 	<template>
 		<name x="0" y="0">Sistema</name>
 		<location id="id0" x="-400" y="0">
@@ -63,18 +66,26 @@ broadcast chan alerta;
 			<target ref="id2"/>
 			<label kind="assignment" x="-160" y="-30">evacuando = true</label>
 		</transition>
+		<!-- finalizarEvacuacion: todas las aulas evacuadas -->
 		<transition>
 			<source ref="id2"/>
 			<target ref="id3"/>
 			<label kind="guard" x="40" y="-80">evacuadas == N_AULAS</label>
+			<label kind="assignment" x="40" y="-60">evacuando = false</label>
 		</transition>
+		<!-- finalizarParcial: nadie con ruta adentro, pero hay aulas SIN_RUTA -->
 		<transition>
 			<source ref="id2"/>
 			<target ref="id4"/>
 			<label kind="guard" x="40" y="60">evacuadas + sin_ruta == N_AULAS &amp;&amp; sin_ruta &gt; 0</label>
+			<label kind="assignment" x="40" y="80">evacuando = false</label>
 		</transition>
 	</template>
 
+	<!-- ================= PLANTILLA ENTORNO ================= -->
+	<!-- Decide de forma NO determinista si la escalera se bloquea y CUANDO:
+	     nunca, antes de la alerta, o en cualquier momento de la evacuacion
+	     (como mucho una vez). Asi UPPAAL explora todos los casos. -->
 	<template>
 		<name x="0" y="0">Entorno</name>
 		<location id="id5" x="-400" y="0">
@@ -86,23 +97,38 @@ broadcast chan alerta;
 		<location id="id7" x="0" y="0">
 			<name x="-40" y="-30">AlertaEnviada</name>
 		</location>
+		<location id="id13" x="250" y="0">
+			<name x="220" y="-30">Bloqueado</name>
+		</location>
 		<init ref="id5"/>
+		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
 		<transition>
 			<source ref="id5"/>
 			<target ref="id6"/>
 		</transition>
+		<!-- Escenario: la escalera ya esta bloqueada ANTES de la alerta -->
 		<transition>
 			<source ref="id5"/>
 			<target ref="id6"/>
 			<label kind="assignment" x="-360" y="20">esc_bloqueada = true</label>
+			<nail x="-300" y="40"/>
 		</transition>
 		<transition>
 			<source ref="id6"/>
 			<target ref="id7"/>
 			<label kind="synchronisation" x="-160" y="-30">alerta!</label>
 		</transition>
+		<!-- Bloqueo EN PLENA evacuacion (RF03): avisa a todas las aulas a la vez -->
+		<transition>
+			<source ref="id7"/>
+			<target ref="id13"/>
+			<label kind="guard" x="40" y="-60">evacuando &amp;&amp; !esc_bloqueada</label>
+			<label kind="synchronisation" x="40" y="-40">bloqueo!</label>
+			<label kind="assignment" x="40" y="10">esc_bloqueada = true</label>
+		</transition>
 	</template>
 
+	<!-- ================= PLANTILLA AULA ================= -->
 	<template>
 		<name x="0" y="0">Aula</name>
 		<parameter>const int id</parameter>
@@ -125,6 +151,9 @@ broadcast chan alerta;
 			<name x="-180" y="120">SinRuta</name>
 		</location>
 		<init ref="id8"/>
+		<!-- Sin ruta: el sistema evacua pero la escalera esta bloqueada (I3).
+		     El agotamiento temporal de capacidad NO produce SinRuta: se modela
+		     como espera en Pendiente (flujo secuencial por la escalera). -->
 		<transition>
 			<source ref="id8"/>
 			<target ref="id12"/>
@@ -138,6 +167,18 @@ broadcast chan alerta;
 			<label kind="guard" x="-390" y="-90">evacuando &amp;&amp; !esc_bloqueada</label>
 			<label kind="assignment" x="-390" y="-70">carga_esc += OCUP</label>
 		</transition>
+		<!-- Bloqueo mientras el aula esta en la escalera: en el MISMO paso
+		     (broadcast) se desaloja la escalera, se libera su carga y el aula
+		     queda SinRuta (unica escalera: no hay alternativa). Equivale a
+		     bloquearTramo en VDM++ (libera y reasigna; sin ruta -> SIN_RUTA). -->
+		<transition>
+			<source ref="id9"/>
+			<target ref="id12"/>
+			<label kind="synchronisation" x="-140" y="0">bloqueo?</label>
+			<label kind="assignment" x="-140" y="20">carga_esc -= OCUP,
+sin_ruta++</label>
+		</transition>
+		<!-- Pasar de la escalera a la salida (libera escalera, reserva salida) -->
 		<transition>
 			<source ref="id9"/>
 			<target ref="id10"/>
@@ -145,6 +186,7 @@ broadcast chan alerta;
 			<label kind="assignment" x="-130" y="-60">carga_esc -= OCUP,
 carga_sal += OCUP</label>
 		</transition>
+		<!-- Evacuar: libera la salida -->
 		<transition>
 			<source ref="id10"/>
 			<target ref="id11"/>
@@ -153,6 +195,7 @@ evacuadas++</label>
 		</transition>
 	</template>
 
+	<!-- ================= COMPOSICION DEL SISTEMA ================= -->
 	<system>
 sistema = Sistema();
 entorno = Entorno();
@@ -162,6 +205,7 @@ A2 = Aula(2);
 system sistema, entorno, A1, A2;
 	</system>
 
+	<!-- ================= CONSULTAS DEL EXPERIMENTO ================= -->
 	<queries>
 		<query>
 			<formula>A[] carga_esc &lt;= CAP_ESC &amp;&amp; carga_sal &lt;= CAP_SAL</formula>

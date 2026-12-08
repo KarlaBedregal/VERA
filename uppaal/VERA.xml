@@ -7,16 +7,23 @@
 //
 // Correspondencia con la especificacion VDM++:
 //   SistemaEvacuacion  -> plantilla Sistema
+//   bloquearTramo      -> canal broadcast `bloqueo` (Entorno)
 //   Planificador.carga -> variables carga_esc / carga_sal
 //   Tipos.capacidad    -> constantes CAP_ESC / CAP_SAL
 //   EstadoAula         -> localizaciones de la plantilla Aula
 //
-// Las capacidades se reducen respecto a la Norma A.130 para
-// mantener el model checking tratable, preservando la relacion
-// de contension critica: dos aulas de piso 1 compiten por una
-// unica escalera cuya capacidad no admite su paso simultaneo
-// (2 * 80 = 160 &gt; 150). Cualquier pabellon real se obtiene
-// escalando estas constantes.
+// Las capacidades son las REALES de la Norma A.130 (escalera
+// 1.20 m -> 150, puerta 1.00 m -> 200). Para crear contencion
+// se usa una ocupacion alta por aula: dos aulas de piso 1
+// compiten por una unica escalera que no admite su paso
+// simultaneo (2 * 80 = 160 &gt; 150).
+//
+// Capacidad = ocupacion SIMULTANEA: al pasar a la salida se
+// libera la escalera (igual que liberarCapacidad en VDM++).
+//
+// Red de automatas SIN relojes: el modelo es discreto. Las
+// localizaciones urgentes solo impiden que el sistema se quede
+// "esperando" en un estado intermedio.
 // ============================================================
 
 const int N_AULAS = 2;      // aulas de piso 1 (cuello de botella escalera)
@@ -33,6 +40,8 @@ bool evacuando     = false; // SistemaEvacuacion.estado = EVACUANDO
 bool esc_bloqueada = false; // Tramo escalera.estado    = BLOQUEADO
 
 broadcast chan alerta;      // senal sismica -> activarAlerta()
+broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
+                            // -> SistemaEvacuacion.bloquearTramo (RF03)
 	</declaration>
 
 	<!-- ================= PLANTILLA SISTEMA ================= -->
@@ -66,19 +75,26 @@ broadcast chan alerta;      // senal sismica -> activarAlerta()
 			<target ref="id2"/>
 			<label kind="assignment" x="-160" y="-30">evacuando = true</label>
 		</transition>
+		<!-- finalizarEvacuacion: todas las aulas evacuadas -->
 		<transition>
 			<source ref="id2"/>
 			<target ref="id3"/>
 			<label kind="guard" x="40" y="-80">evacuadas == N_AULAS</label>
+			<label kind="assignment" x="40" y="-60">evacuando = false</label>
 		</transition>
+		<!-- finalizarParcial: nadie con ruta adentro, pero hay aulas SIN_RUTA -->
 		<transition>
 			<source ref="id2"/>
 			<target ref="id4"/>
 			<label kind="guard" x="40" y="60">evacuadas + sin_ruta == N_AULAS &amp;&amp; sin_ruta &gt; 0</label>
+			<label kind="assignment" x="40" y="80">evacuando = false</label>
 		</transition>
 	</template>
 
 	<!-- ================= PLANTILLA ENTORNO ================= -->
+	<!-- Decide de forma NO determinista si la escalera se bloquea y CUANDO:
+	     nunca, antes de la alerta, o en cualquier momento de la evacuacion
+	     (como mucho una vez). Asi UPPAAL explora todos los casos. -->
 	<template>
 		<name x="0" y="0">Entorno</name>
 		<location id="id5" x="-400" y="0">
@@ -90,22 +106,34 @@ broadcast chan alerta;      // senal sismica -> activarAlerta()
 		<location id="id7" x="0" y="0">
 			<name x="-40" y="-30">AlertaEnviada</name>
 		</location>
+		<location id="id13" x="250" y="0">
+			<name x="220" y="-30">Bloqueado</name>
+		</location>
 		<init ref="id5"/>
-		<!-- Escenario SIN bloqueo -->
+		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
 		<transition>
 			<source ref="id5"/>
 			<target ref="id6"/>
 		</transition>
-		<!-- Escenario CON bloqueo de escalera (no determinista) -->
+		<!-- Escenario: la escalera ya esta bloqueada ANTES de la alerta -->
 		<transition>
 			<source ref="id5"/>
 			<target ref="id6"/>
 			<label kind="assignment" x="-360" y="20">esc_bloqueada = true</label>
+			<nail x="-300" y="40"/>
 		</transition>
 		<transition>
 			<source ref="id6"/>
 			<target ref="id7"/>
 			<label kind="synchronisation" x="-160" y="-30">alerta!</label>
+		</transition>
+		<!-- Bloqueo EN PLENA evacuacion (RF03): avisa a todas las aulas a la vez -->
+		<transition>
+			<source ref="id7"/>
+			<target ref="id13"/>
+			<label kind="guard" x="40" y="-60">evacuando &amp;&amp; !esc_bloqueada</label>
+			<label kind="synchronisation" x="40" y="-40">bloqueo!</label>
+			<label kind="assignment" x="40" y="10">esc_bloqueada = true</label>
 		</transition>
 	</template>
 
@@ -148,6 +176,17 @@ broadcast chan alerta;      // senal sismica -> activarAlerta()
 			<label kind="guard" x="-390" y="-90">evacuando &amp;&amp; !esc_bloqueada &amp;&amp; carga_esc + OCUP &lt;= CAP_ESC</label>
 			<label kind="assignment" x="-390" y="-70">carga_esc += OCUP</label>
 		</transition>
+		<!-- Bloqueo mientras el aula esta en la escalera: en el MISMO paso
+		     (broadcast) se desaloja la escalera, se libera su carga y el aula
+		     queda SinRuta (unica escalera: no hay alternativa). Equivale a
+		     bloquearTramo en VDM++ (libera y reasigna; sin ruta -> SIN_RUTA). -->
+		<transition>
+			<source ref="id9"/>
+			<target ref="id12"/>
+			<label kind="synchronisation" x="-140" y="0">bloqueo?</label>
+			<label kind="assignment" x="-140" y="20">carga_esc -= OCUP,
+sin_ruta++</label>
+		</transition>
 		<!-- Pasar de la escalera a la salida (libera escalera, reserva salida) -->
 		<transition>
 			<source ref="id9"/>
@@ -175,7 +214,7 @@ A2 = Aula(2);
 system sistema, entorno, A1, A2;
 	</system>
 
-	<!-- ================= CONSULTAS P1-P5 ================= -->
+	<!-- ================= CONSULTAS P1-P10 ================= -->
 	<queries>
 		<query>
 			<formula>A[] carga_esc &lt;= CAP_ESC &amp;&amp; carga_sal &lt;= CAP_SAL</formula>
@@ -183,15 +222,15 @@ system sistema, entorno, A1, A2;
 		</query>
 		<query>
 			<formula>A[] esc_bloqueada imply (not A1.EnEscalera &amp;&amp; not A2.EnEscalera)</formula>
-			<comment>P2 (No uso de tramo bloqueado, Invariante I3): si la escalera esta bloqueada, ningun aula transita por ella. DEBE cumplirse.</comment>
+			<comment>P2 (No uso de tramo bloqueado, Invariante I3): si la escalera esta bloqueada, nadie esta en ella, ni siquiera si el bloqueo ocurrio con gente bajando (el broadcast la desaloja en el mismo paso). DEBE cumplirse.</comment>
 		</query>
 		<query>
 			<formula>A[] deadlock imply (sistema.FINALIZADO or sistema.FINALIZADO_PARCIAL)</formula>
-			<comment>P3 (Ausencia de interbloqueo espurio): el unico modo en que el sistema se detiene es habiendo alcanzado un estado final correcto. Nota: 'A[] not deadlock' NO se cumple porque los estados finales legitimos (FINALIZADO, Evacuada, SinRuta) no tienen transiciones de salida; por eso se verifica la ausencia de interbloqueo PREMATURO. DEBE cumplirse.</comment>
+			<comment>P3 (Ausencia de interbloqueo espurio): el unico modo en que el sistema se detiene es habiendo alcanzado un estado final correcto. Nota: 'A[] not deadlock' NO se cumple porque los estados finales legitimos no tienen transiciones de salida; por eso se verifica la ausencia de interbloqueo PREMATURO. DEBE cumplirse.</comment>
 		</query>
 		<query>
 			<formula>sistema.EVACUANDO --&gt; (sistema.FINALIZADO or sistema.FINALIZADO_PARCIAL)</formula>
-			<comment>P4 (Progreso, Invariante I4): toda evacuacion en curso alcanza siempre una finalizacion (plena o parcial). DEBE cumplirse.</comment>
+			<comment>P4 (Progreso / vivacidad): toda evacuacion en curso alcanza siempre una finalizacion (plena o parcial), con o sin bloqueo. Contraparte VDM++: traza TC6_CierreSiempre. DEBE cumplirse.</comment>
 		</query>
 		<query>
 			<formula>A[] sistema.FINALIZADO imply evacuadas == N_AULAS</formula>
@@ -203,7 +242,19 @@ system sistema, entorno, A1, A2;
 		</query>
 		<query>
 			<formula>E&lt;&gt; sistema.FINALIZADO_PARCIAL</formula>
-			<comment>P7 (Alcanzabilidad): el estado FINALIZADO_PARCIAL (alguna aula SIN_RUTA, caso mixto incluido) es alcanzable. DEBE cumplirse.</comment>
+			<comment>P7 (Alcanzabilidad): el estado FINALIZADO_PARCIAL (alguna aula SIN_RUTA) es alcanzable. DEBE cumplirse.</comment>
+		</query>
+		<query>
+			<formula>E&lt;&gt; (A1.Evacuada &amp;&amp; A2.SinRuta)</formula>
+			<comment>P8 (Bloqueo en plena evacuacion, RF03): es alcanzable el caso MIXTO en que un aula alcanza a evacuar y la otra queda sin ruta. Solo es posible si el bloqueo ocurre DURANTE la evacuacion. DEBE cumplirse.</comment>
+		</query>
+		<query>
+			<formula>A[] ((A1.SinRuta || A2.SinRuta) imply esc_bloqueada)</formula>
+			<comment>P9 (SIN_RUTA justificado): un aula solo queda sin ruta si la escalera esta bloqueada; la falta temporal de capacidad nunca abandona a nadie (se espera). DEBE cumplirse.</comment>
+		</query>
+		<query>
+			<formula>A[] sistema.FINALIZADO_PARCIAL imply (sin_ruta &gt; 0 &amp;&amp; evacuadas + sin_ruta == N_AULAS)</formula>
+			<comment>P10 (Finalizacion parcial segura, Invariante I5 extendido): el cierre parcial solo ocurre si de verdad hay aulas sin ruta y todas las demas ya evacuaron. DEBE cumplirse.</comment>
 		</query>
 	</queries>
 </nta>
