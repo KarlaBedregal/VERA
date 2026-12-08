@@ -140,6 +140,20 @@ java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp -e "new Test().T1_evacuacio
 | **T12** | Finalización parcial: con el piso 2 incomunicado, `finalizarEvacuacion` no aplica pero `finalizarParcial` sí → `FINALIZADO_PARCIAL`. |
 | **T13** | Reasignación CCRP: al bloquear la escalera 2161 la capacidad restante va primero al piso más alto, sin fugas de carga. |
 
+**Pruebas combinatorias** (`Traces`): en VS Code, panel *Combinatorial Testing* → clase `Traces`.
+Por consola, **una traza por ejecución** (si se le envía otra línea mientras corre, VDMJ la toma como
+interrupción y cancela el caso en curso):
+
+```bash
+{ echo 'runtrace Traces`TC5_Combinatoria'; sleep 25; echo quit; } | java -jar "$J" -vdmpp -w -i model/*.vdmpp tests/*.vdmpp
+```
+
+| Traza | Casos | Qué explora |
+|---|---|---|
+| **TC1–TC4** | 6 | Flujo nominal y bloqueos puntuales de escalera y salidas. |
+| **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7 (bloquear escalera/salidas, confirmar cualquier aula) en todos los órdenes. |
+| **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquiera de los 8 tramos; tras evacuar, el sistema **siempre** termina en `FINALIZADO` o `FINALIZADO_PARCIAL` (contraparte de P4 en UPPAAL). |
+
 ### Model checking (UPPAAL)
 
 Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open System*) y ejecutar las consultas `.q`. Instrucciones detalladas en [`uppaal/README.md`](uppaal/README.md).
@@ -154,13 +168,13 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 | Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra activo por defecto. |
 | Tests T1–T13 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
 | Obligaciones de prueba (POG) | 264 generadas por VDMJ (65 *map apply*, 60 *loop invariant*, 58 *subtype*, 34 de precondición, 22 de invariante de estado, …). |
-| Trazas TC1–TC4 | **Pasan** (6 casos generados). |
+| Trazas TC1–TC6 | **Pasan** los **477 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
 | Model checking UPPAAL (P1–P7 + error) | Verificado formalmente. |
 | Diagramas UML | Generados (clases y estados). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
 | **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T13 sin error. |
 
-> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y trazas TC1–TC4 se ejecutan correctamente; las propiedades P1–P7 fueron comprobadas por *model checking* en UPPAAL.
+> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P7 fueron comprobadas por *model checking* en UPPAAL.
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
@@ -179,7 +193,7 @@ VERA/
 │   └── SistemaEvacuacion.vdmpp # Ciclo de vida e invariantes de seguridad I1–I5
 ├── tests/
 │   ├── Test.vdmpp              # Escenarios T1–T13
-│   └── Traces.vdmpp            # Pruebas combinatorias
+│   └── Traces.vdmpp            # Pruebas combinatorias TC1–TC6 (477 casos)
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
 │   ├── VERA.xml                # Modelo principal (P1–P7)
 │   ├── VERA_sin_guarda.xml     # Experimento de error

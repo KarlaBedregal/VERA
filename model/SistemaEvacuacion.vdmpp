@@ -459,6 +459,28 @@ operations
               ocupacion(a) > 0 =>
                 a in set dom estadoAula and estadoAula(a) = <SIN_RUTA>);
 
+  -- Verifica la CONSERVACIÓN DE CARGA: la carga de cada tramo es
+  -- exactamente la suma de ocupantes de las aulas cuya ruta asignada
+  -- pasa por él. Detecta fugas de capacidad (reservas no liberadas
+  -- al reasignar o evacuar), que I2 no ve porque solo exige
+  -- carga <= capacidad.
+  public verificarCargaConsistente: () ==> bool
+  verificarCargaConsistente() ==
+  (
+    dcl ok : bool := true;
+    dcl tm : map Tipos`TramoId to Tipos`Tramo := pabellon.getTramos();
+    for all tid in set dom tm do
+    (
+      dcl suma : nat := 0;
+      for all a in set dom asignacion do
+        if asignacion(a) <> nil and a in set dom ocupacion and
+           planif.rutaUsaTramo(asignacion(a), tid, tm)
+        then suma := suma + ocupacion(a);
+      if planif.getCargaTramo(tid) <> suma then ok := false
+    );
+    return ok
+  );
+
   -- Verifica todos los invariantes de seguridad
   public verificarTodosInvariantes: () ==> bool
   verificarTodosInvariantes() ==

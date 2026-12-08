@@ -37,28 +37,6 @@ operations
   asegurar(cond) ==
     if not cond then error;
 
-  -- cargaConsistente: conservación de la carga. La carga de cada
-  -- tramo debe ser EXACTAMENTE la suma de ocupantes de las aulas
-  -- cuya ruta asignada pasa por él. Detecta fugas de capacidad
-  -- (reservas que no se liberaron al reasignar o evacuar), que I2
-  -- no ve porque solo exige carga <= capacidad.
-  private cargaConsistente: Planificador * SistemaEvacuacion * Pabellon ==> bool
-  cargaConsistente(pl, se, pb) ==
-  (
-    dcl ok   : bool := true;
-    dcl tm   : map Tipos`TramoId to Tipos`Tramo := pb.getTramos();
-    dcl asig : map Tipos`NodoId to [Tipos`Ruta] := se.getTodasAsignaciones();
-    for all tid in set dom tm do
-    (
-      dcl suma : nat := 0;
-      for all a in set dom asig do
-        if asig(a) <> nil and pl.rutaUsaTramo(asig(a), tid, tm)
-        then suma := suma + se.getOcupacion(a);
-      if pl.getCargaTramo(tid) <> suma then ok := false
-    );
-    return ok
-  );
-
 -- ============================================================
 -- T1: Evacuación normal — componente "Uso de salidas"
 -- ============================================================
@@ -138,7 +116,7 @@ operations
     asegurar(se.verificarI4());
 
     -- La reasignación no deja capacidad "fantasma" reservada
-    asegurar(cargaConsistente(pl, se, pb))
+    asegurar(se.verificarCargaConsistente())
   );
 
 -- ============================================================
@@ -705,7 +683,7 @@ operations
     asegurar(pl.getCargaTramo(2162) <= 150);
 
     -- Sin fugas: la carga de las rutas abandonadas se liberó
-    asegurar(cargaConsistente(pl, se, pb));
+    asegurar(se.verificarCargaConsistente());
     asegurar(se.verificarI1() and se.verificarI2() and
              se.verificarI3() and se.verificarI4())
   );
