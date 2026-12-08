@@ -24,6 +24,9 @@ class Test
 
 -- ============================================================
 -- HELPER
+-- Nota VDM++: en cada test los `dcl` van al INICIO del bloque;
+-- los objetos se declaran arriba y se asignan después
+-- (p. ej. tras pb.inicializar()).
 -- ============================================================
 operations
 
@@ -45,11 +48,12 @@ operations
   T1_evacuacionNormal() ==
   (
     dcl pb  : PabellonUNSA   := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
     pb.inicializar();
 
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl se  : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
 
     se.activarAlerta();
     se.asignarRutas();
@@ -83,10 +87,13 @@ operations
   T2_bloqueoEscalera() ==
   (
     dcl pb  : PabellonUNSA   := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl asignadas : map Tipos`NodoId to [Tipos`Ruta];
+    dcl tramosMap : map Tipos`TramoId to Tipos`Tramo;
     pb.inicializar();
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl se  : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
 
     se.activarAlerta();
     se.asignarRutas();
@@ -95,10 +102,8 @@ operations
     se.bloquearTramo(2261);
 
     -- Ninguna ruta asignada debe pasar por el tramo bloqueado
-    dcl asignadas : map Tipos`NodoId to [Tipos`Ruta] :=
-          se.getTodasAsignaciones();
-    dcl tramosMap : map Tipos`TramoId to Tipos`Tramo :=
-          pb.getTramos();
+    asignadas := se.getTodasAsignaciones();
+    tramosMap := pb.getTramos();
 
     asegurar(
       forall a in set dom asignadas &
@@ -124,10 +129,14 @@ operations
   T3_dosBloqueos() ==
   (
     dcl pb  : PabellonUNSA   := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl asignadas : map Tipos`NodoId to [Tipos`Ruta];
+    dcl tramosMap : map Tipos`TramoId to Tipos`Tramo;
+    dcl aulasPiso2 : set of Tipos`NodoId;
     pb.inicializar();
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl se  : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
 
     se.activarAlerta();
     se.asignarRutas();
@@ -136,9 +145,8 @@ operations
     se.bloquearTramo(2261);
     se.bloquearTramo(2262);
 
-    dcl asignadas : map Tipos`NodoId to [Tipos`Ruta] :=
-          se.getTodasAsignaciones();
-    dcl tramosMap : map Tipos`TramoId to Tipos`Tramo := pb.getTramos();
+    asignadas := se.getTodasAsignaciones();
+    tramosMap := pb.getTramos();
 
     -- Ninguna ruta usa los tramos bloqueados
     asegurar(
@@ -148,7 +156,7 @@ operations
           not pl.rutaUsaTramo(asignadas(a), 2262, tramosMap));
 
     -- Las aulas del piso 2 deben quedar SIN_RUTA
-    dcl aulasPiso2 : set of Tipos`NodoId := pb.getAulasPorPiso(2);
+    aulasPiso2 := pb.getAulasPorPiso(2);
     asegurar(
       forall a in set aulasPiso2 &
         se.getEstadoAula(a) = <SIN_RUTA>);
@@ -170,12 +178,15 @@ operations
   T4_capacidadExacta() ==
   (
     dcl pb : PabellonUNSA := new PabellonUNSA();
+    dcl ocp : map Tipos`NodoId to nat;
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
     pb.inicializar();
 
     -- Solo la aula A9 (nodo 1) con 200 personas = cap(T3001)
-    dcl ocp : map Tipos`NodoId to nat := {1 |-> 200};
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl se  : SistemaEvacuacion := new SistemaEvacuacion(pb, pl, ocp);
+    ocp := {1 |-> 200};
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, ocp);
 
     se.activarAlerta();
     se.asignarRutas();
@@ -206,6 +217,10 @@ operations
     dcl pb : Pabellon := new Pabellon();
 
     -- Salidas PRIMERO para satisfacer invariante I-P2 de Pabellon
+    dcl ocp : map Tipos`NodoId to nat;
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl ruta : [Tipos`Ruta];
     pb.agregarNodo(mk_Tipos`Nodo(3, <SALIDA>, 0));  -- Salida_directa (angosta)
     pb.agregarNodo(mk_Tipos`Nodo(5, <SALIDA>, 0));  -- Salida_alternativa (ancha)
     -- Resto de nodos
@@ -224,9 +239,9 @@ operations
     pb.agregarTramo(mk_Tipos`Tramo(4, 4, 5, <PUERTA>,  1.00, 1.0, <HABILITADO>));
 
     -- 150 personas en el aula > cap(T2)=100, pero <= cap(T4)=200
-    dcl ocp : map Tipos`NodoId to nat := {1 |-> 150};
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl se  : SistemaEvacuacion := new SistemaEvacuacion(pb, pl, ocp);
+    ocp := {1 |-> 150};
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, ocp);
 
     se.activarAlerta();
     se.asignarRutas();
@@ -234,7 +249,7 @@ operations
     -- El aula debe tener ruta (la alternativa más larga)
     asegurar(se.getEstadoAula(1) = <EN_TRANSITO>);
 
-    dcl ruta : [Tipos`Ruta] := se.getAsignacion(1);
+    ruta := se.getAsignacion(1);
     asegurar(ruta <> nil);
 
     -- La ruta debe terminar en la salida alternativa (nodo 5),
@@ -257,15 +272,18 @@ operations
   T6_todasSalidasBloqueadas() ==
   (
     dcl pb : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl ocp : map Tipos`NodoId to nat;
+    dcl se : SistemaEvacuacion;
     pb.inicializar();
 
     -- Bloquear ambas salidas antes de crear el sistema
     pb.bloquearTramo(4091);
     pb.bloquearTramo(4092);
 
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl ocp : map Tipos`NodoId to nat := pb.ocupacionEstandar();
-    dcl se  : SistemaEvacuacion := new SistemaEvacuacion(pb, pl, ocp);
+    pl := new Planificador(pb);
+    ocp := pb.ocupacionEstandar();
+    se := new SistemaEvacuacion(pb, pl, ocp);
 
     se.activarAlerta();
     se.asignarRutas();
@@ -293,6 +311,11 @@ operations
     dcl pb : Pabellon := new Pabellon();
 
     -- Salidas PRIMERO para satisfacer invariante I-P2 de Pabellon
+    dcl ocp : map Tipos`NodoId to nat;
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl ruta1Antes : [Tipos`Ruta];
+    dcl ruta2Antes : [Tipos`Ruta];
     pb.agregarNodo(mk_Tipos`Nodo(4, <SALIDA>, 0));  -- Salida directa
     pb.agregarNodo(mk_Tipos`Nodo(6, <SALIDA>, 0));  -- Salida alternativa
     -- Resto de nodos
@@ -309,9 +332,9 @@ operations
     pb.agregarTramo(mk_Tipos`Tramo(4, 3, 5, <PASILLO>, 2.40, 5.0, <HABILITADO>));
     pb.agregarTramo(mk_Tipos`Tramo(5, 5, 6, <PUERTA>,  1.00, 5.0, <HABILITADO>));
 
-    dcl ocp : map Tipos`NodoId to nat := {1 |-> 30, 2 |-> 30};
-    dcl pl  : Planificador   := new Planificador(pb);
-    dcl se  : SistemaEvacuacion := new SistemaEvacuacion(pb, pl, ocp);
+    ocp := {1 |-> 30, 2 |-> 30};
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, ocp);
 
     se.activarAlerta();
     se.asignarRutas();
@@ -321,8 +344,8 @@ operations
     asegurar(se.getEstadoAula(2) = <EN_TRANSITO>);
 
     -- Guardar rutas antes del bloqueo
-    dcl ruta1Antes : [Tipos`Ruta] := se.getAsignacion(1);
-    dcl ruta2Antes : [Tipos`Ruta] := se.getAsignacion(2);
+    ruta1Antes := se.getAsignacion(1);
+    ruta2Antes := se.getAsignacion(2);
 
     -- Bloquear el tramo alternativo T4 (3→5, NO usado por ninguna ruta)
     se.bloquearTramo(4);
@@ -359,6 +382,14 @@ operations
     dcl pl1 : Planificador := new Planificador(pb1);
     dcl se1 : SistemaEvacuacion :=
           new SistemaEvacuacion(pb1, pl1, ocp1);
+    dcl pb3 : Pabellon;
+    dcl ocp3 : map Tipos`NodoId to nat;
+    dcl pl3 : Planificador;
+    dcl se3 : SistemaEvacuacion;
+    dcl pb6 : Pabellon;
+    dcl ocp6 : map Tipos`NodoId to nat;
+    dcl pl6 : Planificador;
+    dcl se6 : SistemaEvacuacion;
     se1.activarAlerta();
     se1.asignarRutas();
     asegurar(se1.verificarI1());
@@ -366,12 +397,10 @@ operations
     asegurar(se1.verificarI4());
 
     -- ── 3 pisos ───────────────────────────────────────────
-    dcl pb3 : Pabellon := gen.generar(3);
-    dcl ocp3 : map Tipos`NodoId to nat :=
-                 {a |-> 30 | a in set pb3.getAulas()};
-    dcl pl3 : Planificador := new Planificador(pb3);
-    dcl se3 : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb3, pl3, ocp3);
+    pb3 := gen.generar(3);
+    ocp3 := {a |-> 30 | a in set pb3.getAulas()};
+    pl3 := new Planificador(pb3);
+    se3 := new SistemaEvacuacion(pb3, pl3, ocp3);
     se3.activarAlerta();
     se3.asignarRutas();
     asegurar(se3.verificarI1());
@@ -379,12 +408,10 @@ operations
     asegurar(se3.verificarI4());
 
     -- ── 6 pisos ───────────────────────────────────────────
-    dcl pb6 : Pabellon := gen.generar(6);
-    dcl ocp6 : map Tipos`NodoId to nat :=
-                 {a |-> 30 | a in set pb6.getAulas()};
-    dcl pl6 : Planificador := new Planificador(pb6);
-    dcl se6 : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb6, pl6, ocp6);
+    pb6 := gen.generar(6);
+    ocp6 := {a |-> 30 | a in set pb6.getAulas()};
+    pl6 := new Planificador(pb6);
+    se6 := new SistemaEvacuacion(pb6, pl6, ocp6);
     se6.activarAlerta();
     se6.asignarRutas();
     asegurar(se6.verificarI1());
@@ -418,10 +445,12 @@ operations
   T9_finalizarConGente() ==
   (
     dcl pb  : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl aulasPendFin : set of Tipos`NodoId;
     pb.inicializar();
-    dcl pl  : Planificador := new Planificador(pb);
-    dcl se  : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
 
     se.activarAlerta();
     se.asignarRutas();
@@ -434,10 +463,9 @@ operations
 
     -- Verificar directamente que la precondición ES FALSA:
     -- (es decir, que hay aulas con gente que no están evacuadas)
-    dcl aulasPendFin : set of Tipos`NodoId :=
-          {a | a in set pb.getAulas() &
-               se.getEstadoAula(a) <> <EVACUADA> and
-               se.getOcupacion(a) > 0};
+    aulasPendFin := {a | a in set pb.getAulas() &
+                         se.getEstadoAula(a) <> <EVACUADA> and
+                         se.getOcupacion(a) > 0};
 
     asegurar(aulasPendFin <> {});
 
@@ -454,10 +482,11 @@ operations
   T9_forzarViolacion() ==
   (
     dcl pb  : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
     pb.inicializar();
-    dcl pl  : Planificador := new Planificador(pb);
-    dcl se  : SistemaEvacuacion :=
-          new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
 
     se.activarAlerta();
     se.asignarRutas();
@@ -484,6 +513,9 @@ operations
     dcl pb : Pabellon := new Pabellon();
 
     -- Salidas PRIMERO (invariante I-P2)
+    dcl pl : Planificador;
+    dcl rutaBFS : [Tipos`Ruta];
+    dcl rutaDij : [Tipos`Ruta];
     pb.agregarNodo(mk_Tipos`Nodo(3, <SALIDA>, 0));  -- salida de la ruta corta en tramos
     pb.agregarNodo(mk_Tipos`Nodo(6, <SALIDA>, 0));  -- salida de la ruta corta en metros
     pb.agregarNodo(mk_Tipos`Nodo(1, <AULA>, 0));
@@ -499,15 +531,15 @@ operations
     pb.agregarTramo(mk_Tipos`Tramo(4, 4, 5, <PASILLO>, 2.40,  5.0, <HABILITADO>));
     pb.agregarTramo(mk_Tipos`Tramo(5, 5, 6, <PASILLO>, 2.40,  5.0, <HABILITADO>));
 
-    dcl pl : Planificador := new Planificador(pb);
+    pl := new Planificador(pb);
 
     -- BFS minimiza número de tramos → llega a la salida 3 (2 tramos, 32 m)
-    dcl rutaBFS : [Tipos`Ruta] := pl.buscarRuta(1, 30);
+    rutaBFS := pl.buscarRuta(1, 30);
     asegurar(rutaBFS <> nil);
     asegurar(rutaBFS(len rutaBFS) = 3);
 
     -- Dijkstra minimiza metros → llega a la salida 6 (3 tramos, 15 m)
-    dcl rutaDij : [Tipos`Ruta] := pl.buscarRutaDijkstra(1, 30);
+    rutaDij := pl.buscarRutaDijkstra(1, 30);
     asegurar(rutaDij <> nil);
     asegurar(rutaDij(len rutaDij) = 6);
 

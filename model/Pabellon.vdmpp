@@ -106,34 +106,37 @@ operations
 
 -- ============================================================
 -- CONSULTORES GENERALES
+-- Todos los consultores son `pure` (no modifican el estado):
+-- así pueden invocarse desde pre/postcondiciones e invariantes
+-- de otras clases (Planificador, SistemaEvacuacion).
 -- ============================================================
 
   -- Devuelve el mapa completo de nodos
-  public getNodos: () ==> map Tipos`NodoId to Tipos`Nodo
+  public pure getNodos: () ==> map Tipos`NodoId to Tipos`Nodo
   getNodos() == return nodos;
 
   -- Devuelve el mapa completo de tramos
-  public getTramos: () ==> map Tipos`TramoId to Tipos`Tramo
+  public pure getTramos: () ==> map Tipos`TramoId to Tipos`Tramo
   getTramos() == return tramos;
 
   -- Devuelve un nodo por su ID
   -- Pre: el nodo debe existir
-  public getNodo: Tipos`NodoId ==> Tipos`Nodo
+  public pure getNodo: Tipos`NodoId ==> Tipos`Nodo
   getNodo(nid) == return nodos(nid)
   pre nid in set dom nodos;
 
   -- Devuelve un tramo por su ID
   -- Pre: el tramo debe existir
-  public getTramo: Tipos`TramoId ==> Tipos`Tramo
+  public pure getTramo: Tipos`TramoId ==> Tipos`Tramo
   getTramo(tid) == return tramos(tid)
   pre tid in set dom tramos;
 
   -- Verdadero si el nodo con ese ID existe en el grafo
-  public existeNodo: Tipos`NodoId ==> bool
+  public pure existeNodo: Tipos`NodoId ==> bool
   existeNodo(nid) == return nid in set dom nodos;
 
   -- Verdadero si el tramo con ese ID existe en el grafo
-  public existeTramo: Tipos`TramoId ==> bool
+  public pure existeTramo: Tipos`TramoId ==> bool
   existeTramo(tid) == return tid in set dom tramos;
 
 -- ============================================================
@@ -141,22 +144,22 @@ operations
 -- ============================================================
 
   -- Conjunto de IDs de todos los nodos de tipo SALIDA
-  public getSalidas: () ==> set of Tipos`NodoId
+  public pure getSalidas: () ==> set of Tipos`NodoId
   getSalidas() ==
     return {n.id | n in set rng nodos & n.tipo = <SALIDA>};
 
   -- Conjunto de IDs de todos los nodos de tipo AULA
-  public getAulas: () ==> set of Tipos`NodoId
+  public pure getAulas: () ==> set of Tipos`NodoId
   getAulas() ==
     return {n.id | n in set rng nodos & n.tipo = <AULA>};
 
   -- Conjunto de IDs de nodos en un piso específico
-  public getNodosPorPiso: nat ==> set of Tipos`NodoId
+  public pure getNodosPorPiso: nat ==> set of Tipos`NodoId
   getNodosPorPiso(piso) ==
     return {n.id | n in set rng nodos & n.piso = piso};
 
   -- Conjunto de IDs de aulas en un piso específico
-  public getAulasPorPiso: nat ==> set of Tipos`NodoId
+  public pure getAulasPorPiso: nat ==> set of Tipos`NodoId
   getAulasPorPiso(piso) ==
     return {n.id | n in set rng nodos &
                    n.tipo = <AULA> and n.piso = piso};
@@ -170,7 +173,7 @@ operations
   -- Incluye habilitados y bloqueados.
   -- El Planificador filtra los HABILITADOS con capacidad.
   -- ----------------------------------------------------------
-  public getTramosDesde: Tipos`NodoId ==> set of Tipos`Tramo
+  public pure getTramosDesde: Tipos`NodoId ==> set of Tipos`Tramo
   getTramosDesde(nid) ==
     return {tramos(tid) | tid in set dom tramos &
                           tramos(tid).origen = nid}
@@ -180,7 +183,7 @@ operations
   -- getTramosHabilitadosDesde: tramos HABILITADOS desde un nodo.
   -- Versión filtrada de getTramosDesde para uso directo en BFS.
   -- ----------------------------------------------------------
-  public getTramosHabilitadosDesde: Tipos`NodoId ==> set of Tipos`Tramo
+  public pure getTramosHabilitadosDesde: Tipos`NodoId ==> set of Tipos`Tramo
   getTramosHabilitadosDesde(nid) ==
     return {tramos(tid) | tid in set dom tramos &
                           tramos(tid).origen = nid and
@@ -192,7 +195,7 @@ operations
   -- a través de tramos HABILITADOS.
   -- Usado por el BFS para expandir el frente de búsqueda.
   -- ----------------------------------------------------------
-  public getVecinos: Tipos`NodoId ==> set of Tipos`NodoId
+  public pure getVecinos: Tipos`NodoId ==> set of Tipos`NodoId
   getVecinos(nid) ==
     return {tramos(tid).destino | tid in set dom tramos &
                                   tramos(tid).origen = nid and
@@ -203,7 +206,7 @@ operations
   -- getTramoEntre: busca el tramo entre dos nodos específicos.
   -- Devuelve nil si no existe tramo directo (habilitado o no).
   -- ----------------------------------------------------------
-  public getTramoEntre: Tipos`NodoId * Tipos`NodoId ==> [Tipos`Tramo]
+  public pure getTramoEntre: Tipos`NodoId * Tipos`NodoId ==> [Tipos`Tramo]
   getTramoEntre(origen, destino) ==
     let coincidentes = {tramos(tid) | tid in set dom tramos &
                                       tramos(tid).origen  = origen and
@@ -218,21 +221,21 @@ operations
 -- ============================================================
 
   -- Número total de nodos del grafo
-  public cantidadNodos: () ==> nat
+  public pure cantidadNodos: () ==> nat
   cantidadNodos() == return card dom nodos;
 
   -- Número total de tramos del grafo
-  public cantidadTramos: () ==> nat
+  public pure cantidadTramos: () ==> nat
   cantidadTramos() == return card dom tramos;
 
   -- Número de tramos actualmente bloqueados
-  public cantidadBloqueados: () ==> nat
+  public pure cantidadBloqueados: () ==> nat
   cantidadBloqueados() ==
     return card {tid | tid in set dom tramos &
                        tramos(tid).estado = <BLOQUEADO>};
 
   -- Número de salidas disponibles (nodos tipo SALIDA)
-  public cantidadSalidas: () ==> nat
+  public pure cantidadSalidas: () ==> nat
   cantidadSalidas() ==
     return card {n | n in set rng nodos & n.tipo = <SALIDA>};
 

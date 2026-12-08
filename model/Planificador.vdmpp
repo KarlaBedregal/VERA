@@ -84,17 +84,20 @@ operations
   -- Post: si el resultado no es nil, cumple esRutaValida.
   -- ----------------------------------------------------------
   public buscarRuta: Tipos`NodoId * nat ==> [Tipos`Ruta]
+  -- Nota VDM++: los `dcl` solo pueden ir al INICIO de un bloque `( ... )`.
   buscarRuta(origen, personas) ==
-    dcl cola      : seq of (Tipos`NodoId * Tipos`Ruta)
-                    := [mk_(origen, [origen])];
-    dcl visitados : set of Tipos`NodoId := {origen};
-    dcl resultado : [Tipos`Ruta]        := nil;
     (
+      dcl cola      : seq of (Tipos`NodoId * Tipos`Ruta)
+                      := [mk_(origen, [origen])];
+      dcl visitados : set of Tipos`NodoId := {origen};
+      dcl resultado : [Tipos`Ruta]        := nil;
+
       while cola <> [] and resultado = nil do
       (
         dcl par    : Tipos`NodoId * Tipos`Ruta := hd cola;
-        dcl nodo   : Tipos`NodoId              := #1(par);
-        dcl camino : Tipos`Ruta                := #2(par);
+        -- Selección de campos de una tupla: t.#1 / t.#2
+        dcl nodo   : Tipos`NodoId              := par.#1;
+        dcl camino : Tipos`Ruta                := par.#2;
         cola := tl cola;
 
         -- Si llegamos a una salida, esta ruta es la solución
@@ -146,11 +149,12 @@ operations
   -- ----------------------------------------------------------
   public buscarRutaDijkstra: Tipos`NodoId * nat ==> [Tipos`Ruta]
   buscarRutaDijkstra(origen, personas) ==
-    dcl dist      : map Tipos`NodoId to real        := {origen |-> 0};
-    dcl prev      : map Tipos`NodoId to Tipos`NodoId := {|->};
-    dcl visitados : set of Tipos`NodoId             := {};
-    dcl resultado : [Tipos`Ruta]                    := nil;
     (
+      dcl dist      : map Tipos`NodoId to real        := {origen |-> 0};
+      dcl prev      : map Tipos`NodoId to Tipos`NodoId := {|->};
+      dcl visitados : set of Tipos`NodoId             := {};
+      dcl resultado : [Tipos`Ruta]                    := nil;
+
       while resultado = nil and
             (exists n in set dom dist & n not in set visitados) do
       (
@@ -206,9 +210,10 @@ operations
   private reconstruirRuta: map Tipos`NodoId to Tipos`NodoId *
                            Tipos`NodoId * Tipos`NodoId ==> Tipos`Ruta
   reconstruirRuta(prev, origen, destino) ==
-    dcl ruta   : Tipos`Ruta   := [destino];
-    dcl actual : Tipos`NodoId := destino;
     (
+      dcl ruta   : Tipos`Ruta   := [destino];
+      dcl actual : Tipos`NodoId := destino;
+
       while actual <> origen do
       (
         actual := prev(actual);
@@ -244,9 +249,10 @@ operations
   public asignarTodas: map Tipos`NodoId to nat ==>
                        map Tipos`NodoId to [Tipos`Ruta]
   asignarTodas(ocupacion) ==
-    dcl pendientes : set of Tipos`NodoId           := dom ocupacion;
-    dcl asignacion : map Tipos`NodoId to [Tipos`Ruta] := {|->};
     (
+      dcl pendientes : set of Tipos`NodoId           := dom ocupacion;
+      dcl asignacion : map Tipos`NodoId to [Tipos`Ruta] := {|->};
+
       while pendientes <> {} do
       (
         -- Seleccionar aula de mayor prioridad:
@@ -342,12 +348,13 @@ operations
   public reasignarRuta: Tipos`NodoId * [Tipos`Ruta] * nat ==> [Tipos`Ruta]
   reasignarRuta(aula, rutaAnterior, personas) ==
   (
+    dcl nuevaRuta : [Tipos`Ruta] := nil;
+
     -- Liberar carga de la ruta anterior
     if rutaAnterior <> nil
     then liberarCapacidad(rutaAnterior, personas);
 
     -- Buscar nueva ruta (más corta en metros, con capacidad)
-    dcl nuevaRuta : [Tipos`Ruta] := nil;
     if personas > 0
     then nuevaRuta := buscarRutaDijkstra(aula, personas);
 
