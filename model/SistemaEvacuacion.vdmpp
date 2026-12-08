@@ -63,7 +63,8 @@ instance variables
   --         planif.esRutaValida(asignacion(a),
   --                            pabellon.getTramos(),
   --                            pabellon.getSalidas(),
-  --                            planif.getCarga(), ocupacion(a))
+  --                            planif.getCarga(), 0)
+  --     (0 personas adicionales: la carga ya incluye a cada aula)
   --
   -- I2: forall tid in set dom planif.getCarga() &
   --       tid in set dom pabellon.getTramos() =>
@@ -318,7 +319,10 @@ operations
 -- Permiten verificar explícitamente cada invariante en tests.
 -- ============================================================
 
-  -- Verifica I1: todas las rutas asignadas son válidas
+  -- Verifica I1: todas las rutas asignadas son válidas.
+  -- La carga del planificador YA incluye a los ocupantes de cada
+  -- aula asignada, por eso se pasa 0 personas adicionales: sumar
+  -- ocupacion(a) contaría dos veces al aula (falso negativo).
   public verificarI1: () ==> bool
   verificarI1() ==
     return forall a in set dom asignacion &
@@ -327,7 +331,7 @@ operations
                            pabellon.getTramos(),
                            pabellon.getSalidas(),
                            planif.getCarga(),
-                           ocupacion(a));
+                           0);
 
   -- Verifica I2: ningún tramo supera su capacidad A.130
   public verificarI2: () ==> bool

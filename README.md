@@ -116,6 +116,14 @@ Al ser independiente de los datos, sustituir las mediciones de referencia por la
 2. Verificar que `model/*.vdmpp` compila sin errores (el proyecto se compila con el *builder* de Overture VDM++).
 3. Correr los **tests T1–T10** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
 
+**Verificación por línea de comandos** (Git Bash; usa el VDMJ que trae la extensión VDM VSCode):
+
+```bash
+J=$(find ~/.vscode/extensions/overturetool.vdm-vscode-*/resources/jars/vdmj -name "vdmj-4.7.0.jar")
+java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp -e 1                                  # compilar
+java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp -e "new Test().T1_evacuacionNormal()"  # un test → ()
+```
+
 | Test | Escenario |
 |---|---|
 | **T1** | Evacuación normal del pabellón completo (uso de salidas). |
@@ -141,13 +149,14 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 |---|---|
 | Modelo VDM++ (6 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
 | Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra activo por defecto. |
-| Tests T1–T10 | Escritos (clase `Test`). |
+| Tests T1–T10 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
+| Trazas TC1–TC4 | **Pasan** (6 casos generados). |
 | Model checking UPPAAL (P1–P7 + error) | Verificado formalmente. |
 | Diagramas UML | Generados (clases y estados). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
-| **Validación funcional final** | **Pendiente de revisión** (se valida compilando en Overture y corriendo los tests). |
+| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T10 sin error. |
 
-> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++ y las propiedades P1–P7 fueron comprobadas por *model checking* en UPPAAL. La **validación funcional final** (compilación limpia en Overture y ejecución de T1–T10 sin error) está **pendiente de revisión** antes de la entrega definitiva.
+> El sistema está **especificado y verificado formalmente**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T10 y trazas TC1–TC4 se ejecutan correctamente; las propiedades P1–P7 fueron comprobadas por *model checking* en UPPAAL.
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
