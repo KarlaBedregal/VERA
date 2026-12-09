@@ -20,6 +20,8 @@
 --       → el sistema nunca dirige a nadie a una ruta insegura
 --   I2: ningún tramo supera su capacidad A.130
 --       → se respeta siempre la Norma A.130 del RNE
+--       (capacidad = TOTAL de personas servidas, art. 22: la carga
+--        de un aula evacuada NO se libera; queda en `evacuadas`)
 --   I3: ninguna ruta asignada pasa por un tramo bloqueado
 --       → implícita en I1 (esRutaValida verifica HABILITADO)
 --   I4: durante EVACUANDO toda aula ocupada tiene ruta o SIN_RUTA
@@ -54,6 +56,11 @@ instance variables
 
   -- Ocupación actual de cada aula (personas)
   protected ocupacion : map Tipos`NodoId to nat := {|->};
+
+  -- Historial: ruta por la que salió cada aula evacuada y cuántas
+  -- personas llevaba. Su carga sigue contando en los tramos
+  -- (capacidad A.130 = total servido).
+  protected evacuadas : map Tipos`NodoId to (Tipos`Ruta * nat) := {|->};
 
   -- Grafo del pabellón
   protected pabellon : Pabellon;
@@ -271,32 +278,33 @@ operations
 
   -- ----------------------------------------------------------
   -- confirmarEvacuada: registra que los ocupantes de un aula
-  -- han salido del edificio y libera la capacidad de su ruta.
+  -- han salido del edificio. La carga de su ruta NO se libera
+  -- (A.130: la capacidad es el total servido); la ruta pasa al
+  -- historial `evacuadas`.
   --
   -- Pre : sistema EVACUANDO; el aula está EN_TRANSITO.
-  -- Post: aula EVACUADA, ocupación = 0, carga de su ruta liberada.
+  -- Post: aula EVACUADA, ocupación = 0, ruta en el historial.
   -- ----------------------------------------------------------
   public confirmarEvacuada: Tipos`NodoId ==> ()
   confirmarEvacuada(a) ==
-  (
-    -- Liberar la capacidad reservada en los tramos de la ruta
-    if asignacion(a) <> nil
-    then planif.liberarCapacidad(asignacion(a), ocupacion(a));
-
-    -- Actualizar estado del aula (atomic: los tres cambian juntos)
+    -- atomic: los cuatro cambian juntos (I4 no se evalúa a medias)
     atomic
     (
+      evacuadas  := if asignacion(a) <> nil
+                    then evacuadas ++ {a |-> mk_(asignacion(a), ocupacion(a))}
+                    else evacuadas;
       ocupacion  := ocupacion  ++ {a |-> 0};
       estadoAula := estadoAula ++ {a |-> <EVACUADA>};
       asignacion := asignacion ++ {a |-> nil}
     )
-  )
   pre  estado = <EVACUANDO> and
        a in set dom estadoAula and
        estadoAula(a) = <EN_TRANSITO> and
        a in set dom asignacion
   post estadoAula(a) = <EVACUADA> and
-       ocupacion(a)  = 0;
+       ocupacion(a)  = 0 and
+       (asignacion~(a) <> nil =>
+          evacuadas(a) = mk_(asignacion~(a), ocupacion~(a)));
 
   -- ----------------------------------------------------------
   -- finalizarEvacuacion: cierra el proceso de evacuación.
@@ -461,9 +469,10 @@ operations
 
   -- Verifica la CONSERVACIÓN DE CARGA: la carga de cada tramo es
   -- exactamente la suma de ocupantes de las aulas cuya ruta asignada
-  -- pasa por él. Detecta fugas de capacidad (reservas no liberadas
-  -- al reasignar o evacuar), que I2 no ve porque solo exige
-  -- carga <= capacidad.
+  -- pasa por él MÁS las personas de las aulas ya evacuadas por él
+  -- (capacidad = total servido). Detecta fugas: reservas no
+  -- liberadas al reasignar, o liberadas indebidamente al evacuar,
+  -- que I2 no ve porque solo exige carga <= capacidad.
   public verificarCargaConsistente: () ==> bool
   verificarCargaConsistente() ==
   (
@@ -476,6 +485,9 @@ operations
         if asignacion(a) <> nil and a in set dom ocupacion and
            planif.rutaUsaTramo(asignacion(a), tid, tm)
         then suma := suma + ocupacion(a);
+      for all a in set dom evacuadas do
+        if planif.rutaUsaTramo(evacuadas(a).#1, tid, tm)
+        then suma := suma + evacuadas(a).#2;
       if planif.getCargaTramo(tid) <> suma then ok := false
     );
     return ok

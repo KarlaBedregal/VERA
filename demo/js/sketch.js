@@ -53,7 +53,13 @@ function recomputar(reset) {
   if (reset) reiniciarPersonas();
   const demanda = {};
   pab.getAulas().forEach((a) => (demanda[a] = (ocupacion[a] || 0) - (spawnCont[a] || 0)));
-  const r = VERA.asignarTodas(pab, demanda, algoritmo);
+  // Capacidad A.130 = total servido: quienes ya salieron siguen contando en los
+  // tramos de la ruta por la que salieron (igual que `evacuadas` en VDM++).
+  const base = {};
+  if (!reset) pab.getAulas().forEach((a) => {
+    if (asignacion[a] && spawnCont[a] > 0) VERA.reservar(pab, base, asignacion[a], spawnCont[a]);
+  });
+  const r = VERA.asignarTodas(pab, demanda, algoritmo, base);
   asignacion = r.asignacion; carga = r.carga;
   if (!reset) reRutearAgentes();
   actualizarPanel();

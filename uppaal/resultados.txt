@@ -1,10 +1,11 @@
 # VERA - Resultados de model checking
 # Herramienta: UPPAAL 5.0.0 (verifyta), 2026-12-08
+# Capacidad A.130 = TOTAL servido (art. 22). Escenarios de aforo: normal (60) y excedido (80).
 # Regenerar desde uppaal/:
 #   verifyta -q -s VERA.xml consultas.q
 #   verifyta -q -s -t1 VERA_sin_guarda.xml consultas_error.q
 
-================ VERA.xml + consultas.q (P1-P10, todas DEBEN cumplirse) ================
+================ VERA.xml + consultas.q (P1-P11, todas DEBEN cumplirse) ================
 
 Verifying formula 1 at consultas.q:16
  -- Formula is satisfied.
@@ -36,6 +37,9 @@ Verifying formula 9 at consultas.q:67
 Verifying formula 10 at consultas.q:73
  -- Formula is satisfied.
 
+Verifying formula 11 at consultas.q:80
+ -- Formula is satisfied.
+
 ================ VERA_sin_guarda.xml + consultas_error.q (P1 DEBE fallar) ================
 
 Verifying formula 1 at consultas_error.q:18
@@ -44,14 +48,21 @@ Verifying formula 1 at consultas_error.q:18
 
 State:
 ( sistema.INACTIVO entorno.Inicio A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
 
 Transition:
-  entorno.Inicio->entorno.Decidido { 1, tau, 1 }
+  entorno.Inicio->entorno.Aforo { 1, tau, OCUP := OCUP_EXCEDIDO }
+
+State:
+( sistema.INACTIVO entorno.Aforo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+
+Transition:
+  entorno.Aforo->entorno.Decidido { 1, tau, 1 }
 
 State:
 ( sistema.INACTIVO entorno.Decidido A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
 
 Transition:
   entorno.Decidido->entorno.AlertaEnviada { 1, alerta!, 1 }
@@ -59,28 +70,28 @@ Transition:
 
 State:
 ( sistema.ALERTA entorno.AlertaEnviada A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
 
 Transition:
   sistema.ALERTA->sistema.EVACUANDO { 1, tau, evacuando := true }
 
 State:
 ( sistema.EVACUANDO entorno.AlertaEnviada A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
 
 Transition:
   A1.Pendiente->A1.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP }
 
 State:
 ( sistema.EVACUANDO entorno.AlertaEnviada A1.EnEscalera A2.Pendiente )
-carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
 
 Transition:
   A2.Pendiente->A2.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP }
 
 State:
 ( sistema.EVACUANDO entorno.AlertaEnviada A1.EnEscalera A2.EnEscalera )
-carga_esc=160 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
+OCUP=80 carga_esc=160 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
 
 Verifying formula 2 at consultas_error.q:22
  -- Formula is satisfied.
@@ -88,14 +99,21 @@ Verifying formula 2 at consultas_error.q:22
 
 State:
 ( sistema.INACTIVO entorno.Inicio A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
 
 Transition:
-  entorno.Inicio->entorno.Decidido { 1, tau, 1 }
+  entorno.Inicio->entorno.Aforo { 1, tau, OCUP := OCUP_EXCEDIDO }
+
+State:
+( sistema.INACTIVO entorno.Aforo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+
+Transition:
+  entorno.Aforo->entorno.Decidido { 1, tau, 1 }
 
 State:
 ( sistema.INACTIVO entorno.Decidido A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
 
 Transition:
   entorno.Decidido->entorno.AlertaEnviada { 1, alerta!, 1 }
@@ -103,25 +121,25 @@ Transition:
 
 State:
 ( sistema.ALERTA entorno.AlertaEnviada A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0
 
 Transition:
   sistema.ALERTA->sistema.EVACUANDO { 1, tau, evacuando := true }
 
 State:
 ( sistema.EVACUANDO entorno.AlertaEnviada A1.Pendiente A2.Pendiente )
-carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
 
 Transition:
   A1.Pendiente->A1.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP }
 
 State:
 ( sistema.EVACUANDO entorno.AlertaEnviada A1.EnEscalera A2.Pendiente )
-carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
 
 Transition:
   A2.Pendiente->A2.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP }
 
 State:
 ( sistema.EVACUANDO entorno.AlertaEnviada A1.EnEscalera A2.EnEscalera )
-carga_esc=160 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0
+OCUP=80 carga_esc=160 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0

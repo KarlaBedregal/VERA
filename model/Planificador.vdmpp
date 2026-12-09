@@ -326,7 +326,10 @@ operations
 
   -- ----------------------------------------------------------
   -- liberarCapacidad: resta `personas` de la carga de cada
-  -- tramo de la ruta. Llamada al confirmar evacuación de un aula.
+  -- tramo de la ruta. Se usa SOLO al abandonar una ruta que
+  -- todavía no se recorrió (bloqueo → reasignación). NO se llama
+  -- al evacuar: la capacidad A.130 es el total servido (art. 22),
+  -- así que lo que un aula ya usó queda consumido.
   -- No baja de 0 (guarda contra posibles inconsistencias).
   -- ----------------------------------------------------------
   public liberarCapacidad: Tipos`Ruta * nat ==> ()

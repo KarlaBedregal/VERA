@@ -21,7 +21,7 @@ el diseño del sistema.
 > | Escenarios T1–T13 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
 > | Trazas combinatorias TC1–TC6 | VDMJ (Combinatorial Testing) | 477/477 casos |
 > | Obligaciones de prueba | VDMJ `pog` | 264 generadas |
-> | Propiedades P1–P10 | UPPAAL 5.0.0 (`verifyta`) | 10/10; experimento de error con contraejemplo |
+> | Propiedades P1–P11 | UPPAAL 5.0.0 (`verifyta`) | 11/11; experimento de error con contraejemplo |
 >
 > **Pendiente:** cargar las **medidas reales** del pabellón (hoy hay largos de
 > referencia, ver §7). Los límites del enfoque están en la §8.
@@ -104,8 +104,9 @@ Qué hace cada paso:
 
 4. **`confirmarEvacuada(a)`** — Registra que los ocupantes de un aula salieron del
    edificio: pone su ocupación en 0, su estado en `<EVACUADA>`, limpia su ruta y
-   **libera la capacidad** que su ruta reservaba en cada tramo. *Precondición:*
-   el aula está `EN_TRANSITO`.
+   la guarda en el historial `evacuadas`. **No libera capacidad**: la A.130 mide el
+   total de personas servidas (§3.2), así que lo que el aula usó queda consumido.
+   *Precondición:* el aula está `EN_TRANSITO`.
 
 5. **`finalizarEvacuacion()`** — Cierra el proceso (estado `FINALIZADO`).
    *Precondición clave (implementa I5):* **todas** las aulas deben estar
@@ -146,6 +147,13 @@ La capacidad de un tramo depende de su ancho y de su tipo (`Tipos`capacidad`):
 | Escalera | `floor(ancho / 0.008)` | escalera 1.20 m → 150 personas |
 
 - Constantes: `FACTOR_PASILLO = 0.005`, `FACTOR_ESCALERA = 0.008` (ambas en `Tipos`).
+- **Capacidad = total servido.** La A.130 (art. 22) dimensiona el ancho con *"la
+  cantidad de personas por el área, piso o nivel que sirve"* × factor. Por eso la
+  capacidad es el **total** de personas que el tramo puede servir en toda la
+  evacuación, no un flujo: una reserva **no se libera** cuando el aula sale. Solo se
+  libera al abandonar una ruta por un bloqueo (esas personas nunca la recorrieron).
+  `verificarCargaConsistente` comprueba que la carga de cada tramo es exactamente
+  la suma de las aulas que lo usan **o ya lo usaron**.
 - La **capacidad residual** (`capacidadResidual`) es la capacidad menos la carga ya
   asignada; si la carga llega o supera la capacidad, el residual es 0 (tramo lleno).
 
@@ -194,7 +202,8 @@ Durante la evacuación puede dañarse u obstruirse una conexión. La operación
 2. **Busca todas las aulas** cuya ruta asignada pasaba por ese tramo
    (`rutaUsaTramo`).
 3. **Libera de una vez la carga de TODAS las aulas afectadas**, para que esa
-   capacidad esté disponible al reasignar.
+   capacidad esté disponible al reasignar (sus ocupantes no recorrieron la ruta
+   vieja). La carga de las aulas **ya evacuadas** no se toca: sigue consumida.
 4. **Reasigna en orden de prioridad CCRP** (piso más alto primero; a igual piso,
    mayor ocupación) con `Planificador.reasignarRuta`, que **recalcula** con
    Dijkstra una nueva ruta válida y **reserva** su capacidad. Si la capacidad
@@ -249,7 +258,7 @@ Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 | **T8** Escalabilidad | Genera pabellones de 1, 3 y 6 pisos: la evacuación termina sin error y los invariantes se mantienen; nodos/tramos crecen linealmente. |
 | **T9** Finalizar con gente | El sistema está `EVACUANDO` con aulas aún ocupadas: la **precondición** de `finalizarEvacuacion` es **falsa**. `T9_forzarViolacion()` debe producir un *Precondition failure* (evidencia de I5). **Este test no "pasa": demuestra un rechazo esperado.** |
 | **T10** Dijkstra por distancia (RF04) | Dos rutas a salida: una con **menos tramos pero más metros**, otra con **más tramos pero menos metros**. BFS elige la primera; **Dijkstra elige la segunda** (menos metros). Demuestra RF04. |
-| **T11** Ciclo completo (RF05) | Se confirman todas las aulas: ocupación total 0, **toda la carga liberada**, `finalizarEvacuacion` → `FINALIZADO`; se cumplen I1–I5. |
+| **T11** Ciclo completo (RF05) | Se confirman todas las aulas: ocupación total 0, la carga de los tramos **se conserva** (total servido), `finalizarEvacuacion` → `FINALIZADO`; se cumplen I1–I5. |
 | **T12** Finalización parcial | Con ambas escaleras del piso 2 bloqueadas y el resto evacuado: `finalizarEvacuacion` no aplica (120 personas dentro) pero `finalizarParcial` sí → `FINALIZADO_PARCIAL`; I5 parcial se cumple. |
 | **T13** Reasignación CCRP | Se bloquea la escalera 2161: la capacidad restante de la 2162 va **primero al piso 2**; la carga de cada tramo es exactamente la suma de sus aulas (sin fugas); I1–I4 se cumplen. |
 
@@ -271,15 +280,16 @@ carga** (la carga de cada tramo es exactamente la suma de las aulas que lo usan)
 | **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7, en cualquier orden. |
 | **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquier tramo: el sistema **siempre** llega a `FINALIZADO` o `FINALIZADO_PARCIAL`. |
 
-### 6.3. Model checking en UPPAAL (propiedades P1–P10)
+### 6.3. Model checking en UPPAAL (propiedades P1–P11)
 
 UPPAAL verifica de forma **exhaustiva** (todos los estados alcanzables) que el
 sistema concurrente satisface las propiedades. El modelo abstrae el pabellón a su
 **cuello de botella crítico**: dos aulas del piso 1 que descienden por una única
 escalera compartida y salen por una puerta. Las capacidades son las **reales** de la
-A.130 (escalera 150, puerta 200); la contención se logra con 80 personas por aula
-(`2 × 80 = 160 > 150`), así que las dos aulas no pueden bajar a la vez. El entorno
-puede bloquear la escalera **antes o durante** la evacuación.
+A.130 (escalera 150, puerta 200) y, como en VDM++, son **totales** (nada se libera al
+salir). El entorno elige el **escenario de aforo**: normal (`2 × 60 = 120 ≤ 150`,
+caben ambas) o excedido (`2 × 80 = 160 > 150`, una queda `SIN_RUTA`), y puede
+bloquear la escalera **antes o durante** la evacuación.
 
 | Prop. | Significado | Relación con VDM++ | Resultado |
 |---|---|---|---|
@@ -290,9 +300,10 @@ puede bloquear la escalera **antes o durante** la evacuación.
 | **P5** Finalización segura | `FINALIZADO` implica que todas las aulas evacuaron. | I5 | satisfecha |
 | **P6** Alcanzabilidad plena | Existe una ejecución que llega a `FINALIZADO`. | — | satisfecha |
 | **P7** Alcanzabilidad parcial | Existe una ejecución que llega a `FINALIZADO_PARCIAL`. | — | satisfecha |
-| **P8** Bloqueo en plena evacuación | Es alcanzable el caso mixto: un aula evacua y la otra queda sin ruta. | RF03 | satisfecha |
-| **P9** SIN_RUTA justificado | Un aula solo queda sin ruta si la escalera está bloqueada. | I3 | satisfecha |
+| **P8** Bloqueo en plena evacuación | Con aforo normal es alcanzable el caso mixto: un aula evacua y la otra queda sin ruta. | RF03 | satisfecha |
+| **P9** SIN_RUTA justificado | Un aula solo queda sin ruta si la escalera está bloqueada o el aforo excede la capacidad. | I3 | satisfecha |
 | **P10** Cierre parcial seguro | `FINALIZADO_PARCIAL` solo con aulas sin ruta y el resto evacuado. | I5 | satisfecha |
+| **P11** Conservación de carga | La carga de cada tramo es la suma de las aulas que lo usan o ya lo usaron (capacidad total). | `verificarCargaConsistente` | satisfecha |
 
 - **P1** es *safety* (algo malo nunca ocurre); **P4** es *liveness* (algo bueno
   ocurre eventualmente). **P6–P8** son comprobaciones de cordura que evitan que las
@@ -350,11 +361,11 @@ elemento_id, tipo, piso, descripcion, ancho_m, largo_m, capacidad_A130, notas
 Lo que la verificación **no** cubre, dicho explícitamente (sección lista para el
 artículo):
 
-1. **Interpretación de "capacidad".** La A.130 da un número de personas por ancho
-   de tramo. VERA lo interpreta como **ocupación simultánea**: al pasar un aula, su
-   carga se libera. La lectura alternativa (capacidad *total* de la evacuación) es
-   más conservadora y daría más aulas `SIN_RUTA`. Se eligió la simultánea por ser
-   coherente con el flujo real y con el modelo UPPAAL.
+1. **Capacidad como total servido.** Siguiendo el texto de la A.130 (art. 22), la
+   capacidad de un tramo es el total de personas que puede servir; no se modela como
+   flujo (personas por segundo). Es la lectura literal y conservadora de la norma: un
+   tramo ya "gastado" por aulas evacuadas no se reutiliza. La dinámica (cuánto tarda
+   la gente en pasar) se aborda aparte con el modelo de tiempo.
 2. **Aulas como bloques.** Cada aula se mueve como una unidad (todas sus personas
    siguen la misma ruta); no se modela el flujo individual ni la velocidad de las
    personas. La demo sí anima personas, pero es ilustrativa, no formal.

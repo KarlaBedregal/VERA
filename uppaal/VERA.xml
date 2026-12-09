@@ -13,13 +13,16 @@
 //   EstadoAula         -> localizaciones de la plantilla Aula
 //
 // Las capacidades son las REALES de la Norma A.130 (escalera
-// 1.20 m -> 150, puerta 1.00 m -> 200). Para crear contencion
-// se usa una ocupacion alta por aula: dos aulas de piso 1
-// compiten por una unica escalera que no admite su paso
-// simultaneo (2 * 80 = 160 &gt; 150).
+// 1.20 m -> 150, puerta 1.00 m -> 200).
 //
-// Capacidad = ocupacion SIMULTANEA: al pasar a la salida se
-// libera la escalera (igual que liberarCapacidad en VDM++).
+// Capacidad = TOTAL de personas servidas (A.130 art. 22): lo
+// que un aula reserva NO se libera cuando sale (igual que VDM++,
+// donde confirmarEvacuada no libera carga). Solo se libera al
+// abandonar una ruta por bloqueo (nunca se recorrio).
+//
+// El Entorno elige el ESCENARIO DE AFORO:
+//   normal   : OCUP = 60 -> 2 * 60 = 120 &lt;= 150 (caben ambas)
+//   excedido : OCUP = 80 -> 2 * 80 = 160 &gt;  150 (una queda SIN_RUTA)
 //
 // Red de automatas SIN relojes: el modelo es discreto. Las
 // localizaciones urgentes solo impiden que el sistema se quede
@@ -27,7 +30,9 @@
 // ============================================================
 
 const int N_AULAS = 2;      // aulas de piso 1 (cuello de botella escalera)
-const int OCUP    = 80;     // personas por aula
+const int OCUP_NORMAL   = 60;  // escenario de aforo normal
+const int OCUP_EXCEDIDO = 80;  // escenario de aforo excedido
+int OCUP = OCUP_NORMAL;        // personas por aula (lo fija el Entorno)
 const int CAP_ESC = 150;    // escalera 1.20 m  -> floor(1.20/0.008) = 150 (A.130)
 const int CAP_SAL = 200;    // salida   1.00 m  -> floor(1.00/0.005) = 200 (A.130)
 
@@ -109,15 +114,30 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 		<location id="id13" x="250" y="0">
 			<name x="220" y="-30">Bloqueado</name>
 		</location>
+		<location id="id14" x="-300" y="-80">
+			<name x="-330" y="-110">Aforo</name>
+		</location>
 		<init ref="id5"/>
-		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
+		<!-- Escenario de aforo: normal (60) o excedido (80) -->
 		<transition>
 			<source ref="id5"/>
+			<target ref="id14"/>
+			<label kind="assignment" x="-400" y="-100">OCUP = OCUP_NORMAL</label>
+		</transition>
+		<transition>
+			<source ref="id5"/>
+			<target ref="id14"/>
+			<label kind="assignment" x="-400" y="-60">OCUP = OCUP_EXCEDIDO</label>
+			<nail x="-360" y="-60"/>
+		</transition>
+		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
+		<transition>
+			<source ref="id14"/>
 			<target ref="id6"/>
 		</transition>
 		<!-- Escenario: la escalera ya esta bloqueada ANTES de la alerta -->
 		<transition>
-			<source ref="id5"/>
+			<source ref="id14"/>
 			<target ref="id6"/>
 			<label kind="assignment" x="-360" y="20">esc_bloqueada = true</label>
 			<nail x="-300" y="40"/>
@@ -160,13 +180,14 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<name x="-180" y="120">SinRuta</name>
 		</location>
 		<init ref="id8"/>
-		<!-- Sin ruta: el sistema evacua pero la escalera esta bloqueada (I3).
-		     El agotamiento temporal de capacidad NO produce SinRuta: se modela
-		     como espera en Pendiente (flujo secuencial por la escalera). -->
+		<!-- Sin ruta: la escalera esta bloqueada (I3) o su capacidad TOTAL
+		     ya no alcanza. Con capacidad total la reserva nunca se libera,
+		     asi que esperar no sirve: el aula queda SIN_RUTA (como asignarTodas
+		     en VDM++ cuando no hay ruta con capacidad residual). -->
 		<transition>
 			<source ref="id8"/>
 			<target ref="id12"/>
-			<label kind="guard" x="-390" y="40">evacuando &amp;&amp; esc_bloqueada</label>
+			<label kind="guard" x="-390" y="40">evacuando &amp;&amp; (esc_bloqueada || carga_esc + OCUP &gt; CAP_ESC)</label>
 			<label kind="assignment" x="-390" y="60">sin_ruta++</label>
 		</transition>
 		<!-- Descender por la escalera: GUARDA DE CAPACIDAD (nucleo del E4) -->
@@ -187,20 +208,19 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<label kind="assignment" x="-140" y="20">carga_esc -= OCUP,
 sin_ruta++</label>
 		</transition>
-		<!-- Pasar de la escalera a la salida (libera escalera, reserva salida) -->
+		<!-- Pasar de la escalera a la salida: reserva la salida.
+		     La escalera NO se libera (capacidad total servida). -->
 		<transition>
 			<source ref="id9"/>
 			<target ref="id10"/>
 			<label kind="guard" x="-130" y="-110">carga_sal + OCUP &lt;= CAP_SAL</label>
-			<label kind="assignment" x="-130" y="-60">carga_esc -= OCUP,
-carga_sal += OCUP</label>
+			<label kind="assignment" x="-130" y="-60">carga_sal += OCUP</label>
 		</transition>
-		<!-- Evacuar: libera la salida -->
+		<!-- Evacuar: nada se libera (capacidad total servida) -->
 		<transition>
 			<source ref="id10"/>
 			<target ref="id11"/>
-			<label kind="assignment" x="120" y="-60">carga_sal -= OCUP,
-evacuadas++</label>
+			<label kind="assignment" x="120" y="-60">evacuadas++</label>
 		</transition>
 	</template>
 
@@ -214,7 +234,7 @@ A2 = Aula(2);
 system sistema, entorno, A1, A2;
 	</system>
 
-	<!-- ================= CONSULTAS P1-P10 ================= -->
+	<!-- ================= CONSULTAS P1-P11 ================= -->
 	<queries>
 		<query>
 			<formula>A[] carga_esc &lt;= CAP_ESC &amp;&amp; carga_sal &lt;= CAP_SAL</formula>
@@ -245,16 +265,20 @@ system sistema, entorno, A1, A2;
 			<comment>P7 (Alcanzabilidad): el estado FINALIZADO_PARCIAL (alguna aula SIN_RUTA) es alcanzable. DEBE cumplirse.</comment>
 		</query>
 		<query>
-			<formula>E&lt;&gt; (A1.Evacuada &amp;&amp; A2.SinRuta)</formula>
-			<comment>P8 (Bloqueo en plena evacuacion, RF03): es alcanzable el caso MIXTO en que un aula alcanza a evacuar y la otra queda sin ruta. Solo es posible si el bloqueo ocurre DURANTE la evacuacion. DEBE cumplirse.</comment>
+			<formula>E&lt;&gt; (A1.Evacuada &amp;&amp; A2.SinRuta &amp;&amp; OCUP == OCUP_NORMAL)</formula>
+			<comment>P8 (Bloqueo en plena evacuacion, RF03): con aforo NORMAL (caben ambas) es alcanzable el caso MIXTO en que un aula evacua y la otra queda sin ruta. Solo es posible si el bloqueo ocurre DURANTE la evacuacion. DEBE cumplirse.</comment>
 		</query>
 		<query>
-			<formula>A[] ((A1.SinRuta || A2.SinRuta) imply esc_bloqueada)</formula>
-			<comment>P9 (SIN_RUTA justificado): un aula solo queda sin ruta si la escalera esta bloqueada; la falta temporal de capacidad nunca abandona a nadie (se espera). DEBE cumplirse.</comment>
+			<formula>A[] ((A1.SinRuta || A2.SinRuta) imply (esc_bloqueada || 2 * OCUP &gt; CAP_ESC))</formula>
+			<comment>P9 (SIN_RUTA justificado): un aula solo queda sin ruta si la escalera esta bloqueada o si el aforo total excede la capacidad A.130. Con aforo normal y sin bloqueo nadie queda abandonado. DEBE cumplirse.</comment>
 		</query>
 		<query>
 			<formula>A[] sistema.FINALIZADO_PARCIAL imply (sin_ruta &gt; 0 &amp;&amp; evacuadas + sin_ruta == N_AULAS)</formula>
 			<comment>P10 (Finalizacion parcial segura, Invariante I5 extendido): el cierre parcial solo ocurre si de verdad hay aulas sin ruta y todas las demas ya evacuaron. DEBE cumplirse.</comment>
+		</query>
+		<query>
+			<formula>A[] (carga_esc == ((A1.EnEscalera || A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.EnEscalera || A2.Saliendo || A2.Evacuada) ? OCUP : 0) &amp;&amp; carga_sal == ((A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.Saliendo || A2.Evacuada) ? OCUP : 0))</formula>
+			<comment>P11 (Conservacion de carga, capacidad TOTAL A.130 art. 22): la carga de cada tramo es exactamente la suma de las aulas que lo usan o ya lo usaron; nada se libera al evacuar. Contraparte de verificarCargaConsistente en VDM++. DEBE cumplirse.</comment>
 		</query>
 	</queries>
 </nta>

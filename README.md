@@ -69,7 +69,7 @@ Son las garantías formales del sistema. Están documentados en `SistemaEvacuaci
 
 ## 6. Model checking en UPPAAL
 
-Como complemento a la validación VDM++, el sistema se verificó de forma **exhaustiva** mediante *model checking* en UPPAAL, modelando el cuello de botella crítico del pabellón (dos aulas que comparten una escalera y una salida con capacidad acotada) como una red de autómatas discreta (sin relojes). El entorno puede bloquear la escalera **antes o durante** la evacuación. Se verificaron **10 propiedades (P1–P10)** con `verifyta` (UPPAAL 5.0.0) más un **experimento de error**:
+Como complemento a la validación VDM++, el sistema se verificó de forma **exhaustiva** mediante *model checking* en UPPAAL, modelando el cuello de botella crítico del pabellón (dos aulas que comparten una escalera y una salida con capacidad acotada) como una red de autómatas discreta (sin relojes). El entorno puede bloquear la escalera **antes o durante** la evacuación. Se verificaron **11 propiedades (P1–P11)** con `verifyta` (UPPAAL 5.0.0) más un **experimento de error**:
 
 | Propiedad | Tipo | Correspondencia VDM++ | Resultado |
 |---|---|---|---|
@@ -83,6 +83,7 @@ Como complemento a la validación VDM++, el sistema se verificó de forma **exha
 | **P8** Bloqueo en plena evacuación | Sanity | RF03 | ✓ satisfecha |
 | **P9** SIN_RUTA solo por bloqueo | Safety | I3 | ✓ satisfecha |
 | **P10** Cierre parcial seguro | Safety | I5 | ✓ satisfecha |
+| **P11** Conservación de carga (capacidad total) | Safety | conservación | ✓ satisfecha |
 
 El **experimento de error** (`VERA_sin_guarda.xml`) elimina la guarda de capacidad y demuestra, con un contraejemplo (`carga_esc = 160 > 150`), que dicha guarda es **necesaria** para la seguridad del aforo. Detalle completo, correspondencia VDM++↔UPPAAL y cómo ejecutar las consultas en **[`uppaal/README.md`](uppaal/README.md)**.
 
@@ -172,12 +173,12 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 | Tests T1–T13 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
 | Obligaciones de prueba (POG) | 264 generadas por VDMJ (65 *map apply*, 60 *loop invariant*, 58 *subtype*, 34 de precondición, 22 de invariante de estado, …). Respaldadas por pruebas; no se descargaron con un demostrador. |
 | Trazas TC1–TC6 | **Pasan** los **477 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
-| Model checking UPPAAL (P1–P10 + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
+| Model checking UPPAAL (P1–P11 + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
 | Diagramas UML | Fuentes `.puml` alineadas con el código (visibilidades, Dijkstra, `FINALIZADO_PARCIAL`). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
 | **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T13 sin error. |
 
-> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P10 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad simultánea, aulas como bloque, sin tiempo, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
+> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T13 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P11 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, sin tiempo, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
@@ -198,9 +199,9 @@ VERA/
 │   ├── Test.vdmpp              # Escenarios T1–T13
 │   └── Traces.vdmpp            # Pruebas combinatorias TC1–TC6 (477 casos)
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
-│   ├── VERA.xml                # Modelo principal (P1–P10)
+│   ├── VERA.xml                # Modelo principal (P1–P11)
 │   ├── VERA_sin_guarda.xml     # Experimento de error
-│   ├── consultas.q             # Propiedades P1–P10
+│   ├── consultas.q             # Propiedades P1–P11
 │   └── consultas_error.q       # Consultas del experimento de error
 ├── data/
 │   ├── pabellon-medidas.csv            # Dimensiones (longitudes de REFERENCIA)

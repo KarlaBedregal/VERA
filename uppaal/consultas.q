@@ -1,7 +1,7 @@
 /*
  * ============================================================
  * VERA - Consultas de verificacion (Entregable 4)
- * Propiedades P1-P10 para el modelo uppaal/VERA.xml
+ * Propiedades P1-P11 para el modelo uppaal/VERA.xml
  *
  * Uso con la CLI de UPPAAL:
  *   verifyta -t0 VERA.xml consultas.q
@@ -54,20 +54,27 @@ E<> sistema.FINALIZADO
 E<> sistema.FINALIZADO_PARCIAL
 
 /* P8 - Bloqueo en plena evacuacion (RF03)
-   Es alcanzable el caso MIXTO: una aula alcanza a evacuar y la
-   otra queda sin ruta. Solo es posible si la escalera se bloquea
-   DURANTE la evacuacion (no antes).
+   Con aforo NORMAL (caben ambas) es alcanzable el caso MIXTO: una
+   aula alcanza a evacuar y la otra queda sin ruta. Solo es posible
+   si la escalera se bloquea DURANTE la evacuacion (no antes).
    Resultado esperado: SATISFECHA. */
-E<> (A1.Evacuada && A2.SinRuta)
+E<> (A1.Evacuada && A2.SinRuta && OCUP == OCUP_NORMAL)
 
 /* P9 - SIN_RUTA justificado
-   Un aula solo queda sin ruta si la escalera esta bloqueada; la
-   falta temporal de capacidad nunca abandona a nadie (se espera).
+   Un aula solo queda sin ruta si la escalera esta bloqueada o si
+   el aforo total excede la capacidad A.130 de la escalera.
    Resultado esperado: SATISFECHA. */
-A[] ((A1.SinRuta || A2.SinRuta) imply esc_bloqueada)
+A[] ((A1.SinRuta || A2.SinRuta) imply (esc_bloqueada || 2 * OCUP > CAP_ESC))
 
 /* P10 - Finalizacion parcial segura (Invariante I5 extendido)
    El cierre parcial solo ocurre si de verdad hay aulas sin ruta
    y todas las demas ya evacuaron.
    Resultado esperado: SATISFECHA. */
 A[] sistema.FINALIZADO_PARCIAL imply (sin_ruta > 0 && evacuadas + sin_ruta == N_AULAS)
+
+/* P11 - Conservacion de carga (capacidad TOTAL, A.130 art. 22)
+   La carga de cada tramo es exactamente la suma de las aulas que
+   lo usan o ya lo usaron: nada se libera al evacuar.
+   Contraparte de verificarCargaConsistente en VDM++.
+   Resultado esperado: SATISFECHA. */
+A[] (carga_esc == ((A1.EnEscalera || A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.EnEscalera || A2.Saliendo || A2.Evacuada) ? OCUP : 0) && carga_sal == ((A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.Saliendo || A2.Evacuada) ? OCUP : 0))

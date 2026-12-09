@@ -555,9 +555,10 @@ operations
 -- ============================================================
 --  Escenario: PabellonUNSA, 30 personas/aula. Se confirman todas
 --             las aulas EN_TRANSITO y se finaliza.
---  Esperado : al confirmar todas, ocupación total 0 y TODA la
---             carga de los tramos liberada; finalizarEvacuacion
---             se acepta → FINALIZADO; I1–I5 se cumplen.
+--  Esperado : al confirmar todas, ocupación total 0 y la carga
+--             de los tramos SE CONSERVA (capacidad A.130 = total
+--             servido, art. 22); finalizarEvacuacion se acepta
+--             → FINALIZADO; I1–I5 se cumplen.
   public T11_cicloCompleto: () ==> ()
   T11_cicloCompleto() ==
   (
@@ -565,6 +566,7 @@ operations
     dcl pl : Planificador;
     dcl se : SistemaEvacuacion;
     dcl enTransito : set of Tipos`NodoId;
+    dcl cargaAntes : map Tipos`TramoId to nat;
     pb.inicializar();
     pl := new Planificador(pb);
     se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
@@ -573,14 +575,17 @@ operations
     se.asignarRutas();
 
     -- Confirmar la salida de todas las aulas en tránsito
+    cargaAntes := pl.getCarga();
     enTransito := se.getAulasEnTransito();
     asegurar(enTransito = pb.getAulas());
     for all a in set enTransito do
       se.confirmarEvacuada(a);
 
-    -- Nadie adentro y toda la capacidad reservada fue liberada
+    -- Nadie adentro, y la carga NO se liberó: la capacidad A.130
+    -- es el total servido, así que lo usado queda consumido
     asegurar(se.totalOcupantes() = 0);
-    asegurar(forall c in set rng pl.getCarga() & c = 0);
+    asegurar(pl.getCarga() = cargaAntes);
+    asegurar(se.verificarCargaConsistente());
 
     -- Sin aulas SIN_RUTA corresponde el cierre COMPLETO
     asegurar(se.getAulasSinRuta() = {});

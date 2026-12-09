@@ -12,13 +12,15 @@
 //   Con error: evacuando &amp;&amp; !esc_bloqueada
 //
 // Equivale a borrar la clausula de capacidad residual de
-// esRutaValida en VDM++. Se espera que P1 (aforo) FALLE y que
-// UPPAAL devuelva un contraejemplo en el que ambas aulas bajan
-// a la vez: carga_esc = 160 &gt; 150.
+// esRutaValida en VDM++. Se espera que P1 (aforo) FALLE: en el
+// escenario de aforo excedido ambas aulas bajan y
+// carga_esc = 160 &gt; 150.
 // ============================================================
 
 const int N_AULAS = 2;      // aulas de piso 1 (cuello de botella escalera)
-const int OCUP    = 80;     // personas por aula
+const int OCUP_NORMAL   = 60;  // escenario de aforo normal
+const int OCUP_EXCEDIDO = 80;  // escenario de aforo excedido
+int OCUP = OCUP_NORMAL;        // personas por aula (lo fija el Entorno)
 const int CAP_ESC = 150;    // escalera 1.20 m  -> floor(1.20/0.008) = 150 (A.130)
 const int CAP_SAL = 200;    // salida   1.00 m  -> floor(1.00/0.005) = 200 (A.130)
 
@@ -100,15 +102,30 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 		<location id="id13" x="250" y="0">
 			<name x="220" y="-30">Bloqueado</name>
 		</location>
+		<location id="id14" x="-300" y="-80">
+			<name x="-330" y="-110">Aforo</name>
+		</location>
 		<init ref="id5"/>
-		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
+		<!-- Escenario de aforo: normal (60) o excedido (80) -->
 		<transition>
 			<source ref="id5"/>
+			<target ref="id14"/>
+			<label kind="assignment" x="-400" y="-100">OCUP = OCUP_NORMAL</label>
+		</transition>
+		<transition>
+			<source ref="id5"/>
+			<target ref="id14"/>
+			<label kind="assignment" x="-400" y="-60">OCUP = OCUP_EXCEDIDO</label>
+			<nail x="-360" y="-60"/>
+		</transition>
+		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
+		<transition>
+			<source ref="id14"/>
 			<target ref="id6"/>
 		</transition>
 		<!-- Escenario: la escalera ya esta bloqueada ANTES de la alerta -->
 		<transition>
-			<source ref="id5"/>
+			<source ref="id14"/>
 			<target ref="id6"/>
 			<label kind="assignment" x="-360" y="20">esc_bloqueada = true</label>
 			<nail x="-300" y="40"/>
@@ -151,13 +168,14 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<name x="-180" y="120">SinRuta</name>
 		</location>
 		<init ref="id8"/>
-		<!-- Sin ruta: el sistema evacua pero la escalera esta bloqueada (I3).
-		     El agotamiento temporal de capacidad NO produce SinRuta: se modela
-		     como espera en Pendiente (flujo secuencial por la escalera). -->
+		<!-- Sin ruta: la escalera esta bloqueada (I3) o su capacidad TOTAL
+		     ya no alcanza. Con capacidad total la reserva nunca se libera,
+		     asi que esperar no sirve: el aula queda SIN_RUTA (como asignarTodas
+		     en VDM++ cuando no hay ruta con capacidad residual). -->
 		<transition>
 			<source ref="id8"/>
 			<target ref="id12"/>
-			<label kind="guard" x="-390" y="40">evacuando &amp;&amp; esc_bloqueada</label>
+			<label kind="guard" x="-390" y="40">evacuando &amp;&amp; (esc_bloqueada || carga_esc + OCUP &gt; CAP_ESC)</label>
 			<label kind="assignment" x="-390" y="60">sin_ruta++</label>
 		</transition>
 		<!-- GUARDA DE CAPACIDAD ELIMINADA: ya no se verifica carga_esc + OCUP &lt;= CAP_ESC -->
@@ -178,20 +196,19 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<label kind="assignment" x="-140" y="20">carga_esc -= OCUP,
 sin_ruta++</label>
 		</transition>
-		<!-- Pasar de la escalera a la salida (libera escalera, reserva salida) -->
+		<!-- Pasar de la escalera a la salida: reserva la salida.
+		     La escalera NO se libera (capacidad total servida). -->
 		<transition>
 			<source ref="id9"/>
 			<target ref="id10"/>
 			<label kind="guard" x="-130" y="-110">carga_sal + OCUP &lt;= CAP_SAL</label>
-			<label kind="assignment" x="-130" y="-60">carga_esc -= OCUP,
-carga_sal += OCUP</label>
+			<label kind="assignment" x="-130" y="-60">carga_sal += OCUP</label>
 		</transition>
-		<!-- Evacuar: libera la salida -->
+		<!-- Evacuar: nada se libera (capacidad total servida) -->
 		<transition>
 			<source ref="id10"/>
 			<target ref="id11"/>
-			<label kind="assignment" x="120" y="-60">carga_sal -= OCUP,
-evacuadas++</label>
+			<label kind="assignment" x="120" y="-60">evacuadas++</label>
 		</transition>
 	</template>
 

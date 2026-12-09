@@ -119,9 +119,11 @@
 
   // CCRP: asigna todas las aulas por prioridad (piso más alto, luego más ocupación),
   // reservando capacidad al asignar cada ruta. algoritmo: "DIJKSTRA" | "BFS".
-  function asignarTodas(pab, ocupacion, algoritmo) {
+  // cargaBase (opcional): carga ya CONSUMIDA por quienes salieron antes de un
+  // bloqueo. La capacidad A.130 es el total servido (art. 22): no se libera.
+  function asignarTodas(pab, ocupacion, algoritmo, cargaBase) {
     const buscar = algoritmo === "BFS" ? buscarRutaBFS : buscarRutaDijkstra;
-    const carga = {};
+    const carga = Object.assign({}, cargaBase || {});
     const aulas = Object.keys(ocupacion).map(Number).filter((a) => ocupacion[a] > 0);
     aulas.sort((a, b) => {
       const pa = pab.nodos[a].piso, pb = pab.nodos[b].piso;

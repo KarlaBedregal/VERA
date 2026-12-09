@@ -11,6 +11,10 @@
 -- Norma A.130 aplicada:
 --   · Pasillos y puertas : capacidad = floor(ancho / 0.005)
 --   · Escaleras          : capacidad = floor(ancho / 0.008)
+--   La capacidad es el TOTAL de personas que el tramo puede servir
+--   en toda la evacuación (A.130 art. 22: ancho = personas del piso
+--   o nivel que sirve × factor). No es un flujo: lo que se reserva
+--   no se libera cuando el aula sale.
 --   · Ancho mínimo puerta: 1.00 m (Art. 22)
 --
 -- Responsable: C2   Revisor: C5
