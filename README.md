@@ -71,7 +71,7 @@ Son las garantías formales del sistema. Están documentados en `SistemaEvacuaci
 
 ## 6. Model checking en UPPAAL
 
-Como complemento a la validación VDM++, el sistema se verificó de forma **exhaustiva** mediante *model checking* en UPPAAL, modelando el cuello de botella crítico del pabellón (dos aulas que comparten una escalera y una salida con capacidad acotada) como una red de autómatas discreta (sin relojes). El entorno puede bloquear la escalera **antes o durante** la evacuación. Se verificaron **11 propiedades (P1–P11)** con `verifyta` (UPPAAL 5.0.0) más un **experimento de error**:
+Como complemento a la validación VDM++, el sistema se verificó de forma **exhaustiva** mediante *model checking* en UPPAAL, modelando el cuello de botella crítico del pabellón (dos aulas que comparten una escalera y una salida con capacidad acotada) como **autómatas temporizados** (relojes). El entorno elige el aforo (normal o excedido) y puede bloquear la escalera **antes o durante** la evacuación. Se verificaron **14 propiedades (P1–P14)** con `verifyta` (UPPAAL 5.0.0) más un **experimento de error**:
 
 | Propiedad | Tipo | Correspondencia VDM++ | Resultado |
 |---|---|---|---|
@@ -86,6 +86,11 @@ Como complemento a la validación VDM++, el sistema se verificó de forma **exha
 | **P9** SIN_RUTA solo por bloqueo | Safety | I3 | ✓ satisfecha |
 | **P10** Cierre parcial seguro | Safety | I5 | ✓ satisfecha |
 | **P11** Conservación de carga (capacidad total) | Safety | conservación | ✓ satisfecha |
+| **P12** Cota de tiempo (sin esperas infinitas) | Safety | — | ✓ satisfecha |
+| **P13** Peor tiempo (`sup`) | Valor | tiempo | **363 s** |
+| **P14** Mejor evacuación completa (`inf`) | Valor | tiempo | **141 s** (VDM++: 142.3 s) |
+
+**Tiempo:** con aforo normal UPPAAL da un rango de **141–275 s**; VDM++ (modelo hidráulico) da el mejor caso, ≈ 142 s. Terminar en 180 s es **posible pero no está garantizado**, el mismo hallazgo que en VDM++ (salidas y escaleras de 1.00–1.20 m). Detalle en `uppaal/consultas_tiempo.q`.
 
 El **experimento de error** (`VERA_sin_guarda.xml`) elimina la guarda de capacidad y demuestra, con un contraejemplo (`carga_esc = 160 > 150`), que dicha guarda es **necesaria** para la seguridad del aforo. Detalle completo, correspondencia VDM++↔UPPAAL y cómo ejecutar las consultas en **[`uppaal/README.md`](uppaal/README.md)**.
 
@@ -179,12 +184,12 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 | Tests T1–T16 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
 | Obligaciones de prueba (POG) | 313 generadas por VDMJ para el modelo (438 contando los tests). Respaldadas por pruebas; no se descargaron con un demostrador. |
 | Trazas TC1–TC6 | **Pasan** los **477 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
-| Model checking UPPAAL (P1–P11 + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
+| Model checking UPPAAL (P1–P14 + tiempo + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
 | Diagramas UML | Fuentes `.puml` alineadas con el código (visibilidades, Dijkstra, `FINALIZADO_PARCIAL`). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
 | **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T16 sin error. |
 
-> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T16 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P11 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
+> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T16 y las trazas TC1–TC6 (477 casos) se ejecutan correctamente; las propiedades P1–P14 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
@@ -205,9 +210,10 @@ VERA/
 │   ├── Test.vdmpp              # Escenarios T1–T16
 │   └── Traces.vdmpp            # Pruebas combinatorias TC1–TC6 (477 casos)
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
-│   ├── VERA.xml                # Modelo principal (P1–P11)
+│   ├── VERA.xml                # Modelo principal, autómatas temporizados (P1–P14)
 │   ├── VERA_sin_guarda.xml     # Experimento de error
-│   ├── consultas.q             # Propiedades P1–P11
+│   ├── consultas.q             # Propiedades P1–P14
+│   ├── consultas_tiempo.q      # Peor/mejor tiempo y T_MAX
 │   └── consultas_error.q       # Consultas del experimento de error
 ├── data/
 │   ├── pabellon-medidas.csv            # Dimensiones (longitudes de REFERENCIA)

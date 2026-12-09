@@ -24,9 +24,15 @@
 //   normal   : OCUP = 60 -> 2 * 60 = 120 &lt;= 150 (caben ambas)
 //   excedido : OCUP = 80 -> 2 * 80 = 160 &gt;  150 (una queda SIN_RUTA)
 //
-// Red de automatas SIN relojes: el modelo es discreto. Las
-// localizaciones urgentes solo impiden que el sistema se quede
-// "esperando" en un estado intermedio.
+// AUTOMATAS TEMPORIZADOS: reloj global `t` (desde la alerta) y
+// reloj `x` por aula. Cada aula tarda en la escalera y en la
+// salida un tiempo dentro de un INTERVALO calculado con el modelo
+// hidraulico SFPE de VDM++ (Fase 11):
+//   minimo = el aula usa el tramo SOLA
+//   maximo = el aula lo COMPARTE con la otra (cola doble)
+// redondeado hacia afuera (floor / ceil): la cota es segura.
+// UPPAAL explora todos los tiempos posibles del intervalo:
+// VDM++ da una cota OPTIMISTA y UPPAAL una cota PESIMISTA.
 // ============================================================
 
 const int N_AULAS = 2;      // aulas de piso 1 (cuello de botella escalera)
@@ -44,7 +50,22 @@ int sin_ruta  = 0;          // numero de aulas en estado SIN_RUTA
 bool evacuando     = false; // SistemaEvacuacion.estado = EVACUANDO
 bool esc_bloqueada = false; // Tramo escalera.estado    = BLOQUEADO
 
+// ----- Tiempo (segundos) -----
+clock t;                    // tiempo transcurrido desde la alerta
+const int T_MAX = 180;      // referencia (la A.130 no fija tiempo, art. 25)
+// Escalera 1.20 m x 4.0 m : flujo 1.01*(1.20-0.30) = 0.909 pers/s, caminata 7.41 s
+// Salida    1.00 m x 2.0 m : flujo 1.30*(1.00-0.30) = 0.910 pers/s, caminata 2.86 s
+//                   [ sola , compartida ]
+const int T_ESC_MIN_N = 73;  const int T_ESC_MAX_N = 140;  // OCUP = 60
+const int T_SAL_MIN_N = 68;  const int T_SAL_MAX_N = 135;
+const int T_ESC_MIN_E = 95;  const int T_ESC_MAX_E = 184;  // OCUP = 80
+const int T_SAL_MIN_E = 90;  const int T_SAL_MAX_E = 179;
+int tEscMin = T_ESC_MIN_N;  int tEscMax = T_ESC_MAX_N;     // los fija el Entorno
+int tSalMin = T_SAL_MIN_N;  int tSalMax = T_SAL_MAX_N;     // segun el aforo
+
 broadcast chan alerta;      // senal sismica -> activarAlerta()
+urgent chan cerrar;         // fuerza el cierre APENAS se cumple su guarda
+                            // (sin congelar el tiempo mientras tanto)
 broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
                             // -> SistemaEvacuacion.bloquearTramo (RF03)
 	</declaration>
@@ -61,7 +82,6 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 		</location>
 		<location id="id2" x="0" y="0">
 			<name x="-20" y="-30">EVACUANDO</name>
-			<urgent/>
 		</location>
 		<location id="id3" x="250" y="-80">
 			<name x="230" y="-110">FINALIZADO</name>
@@ -74,6 +94,7 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<source ref="id0"/>
 			<target ref="id1"/>
 			<label kind="synchronisation" x="-360" y="-30">alerta?</label>
+			<label kind="assignment" x="-360" y="-10">t = 0</label>
 		</transition>
 		<transition>
 			<source ref="id1"/>
@@ -85,6 +106,7 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<source ref="id2"/>
 			<target ref="id3"/>
 			<label kind="guard" x="40" y="-80">evacuadas == N_AULAS</label>
+			<label kind="synchronisation" x="40" y="-100">cerrar?</label>
 			<label kind="assignment" x="40" y="-60">evacuando = false</label>
 		</transition>
 		<!-- finalizarParcial: nadie con ruta adentro, pero hay aulas SIN_RUTA -->
@@ -92,6 +114,7 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<source ref="id2"/>
 			<target ref="id4"/>
 			<label kind="guard" x="40" y="60">evacuadas + sin_ruta == N_AULAS &amp;&amp; sin_ruta &gt; 0</label>
+			<label kind="synchronisation" x="40" y="40">cerrar?</label>
 			<label kind="assignment" x="40" y="80">evacuando = false</label>
 		</transition>
 	</template>
@@ -122,12 +145,16 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 		<transition>
 			<source ref="id5"/>
 			<target ref="id14"/>
-			<label kind="assignment" x="-400" y="-100">OCUP = OCUP_NORMAL</label>
+			<label kind="assignment" x="-400" y="-100">OCUP = OCUP_NORMAL,
+tEscMin = T_ESC_MIN_N, tEscMax = T_ESC_MAX_N,
+tSalMin = T_SAL_MIN_N, tSalMax = T_SAL_MAX_N</label>
 		</transition>
 		<transition>
 			<source ref="id5"/>
 			<target ref="id14"/>
-			<label kind="assignment" x="-400" y="-60">OCUP = OCUP_EXCEDIDO</label>
+			<label kind="assignment" x="-400" y="-60">OCUP = OCUP_EXCEDIDO,
+tEscMin = T_ESC_MIN_E, tEscMax = T_ESC_MAX_E,
+tSalMin = T_SAL_MIN_E, tSalMax = T_SAL_MAX_E</label>
 			<nail x="-360" y="-60"/>
 		</transition>
 		<!-- Escenario: la escalera NO esta bloqueada al iniciar -->
@@ -161,17 +188,18 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 	<template>
 		<name x="0" y="0">Aula</name>
 		<parameter>const int id</parameter>
+		<declaration>clock x;   // tiempo en el tramo actual</declaration>
 		<location id="id8" x="-400" y="0">
 			<name x="-430" y="-30">Pendiente</name>
 			<urgent/>
 		</location>
 		<location id="id9" x="-150" y="-80">
 			<name x="-180" y="-110">EnEscalera</name>
-			<urgent/>
+			<label kind="invariant" x="-180" y="-130">x &lt;= tEscMax</label>
 		</location>
 		<location id="id10" x="100" y="-80">
 			<name x="80" y="-110">Saliendo</name>
-			<urgent/>
+			<label kind="invariant" x="80" y="-130">x &lt;= tSalMax</label>
 		</location>
 		<location id="id11" x="350" y="-80">
 			<name x="330" y="-110">Evacuada</name>
@@ -195,7 +223,7 @@ broadcast chan bloqueo;     // la escalera se bloquea EN PLENA evacuacion
 			<source ref="id8"/>
 			<target ref="id9"/>
 			<label kind="guard" x="-390" y="-90">evacuando &amp;&amp; !esc_bloqueada &amp;&amp; carga_esc + OCUP &lt;= CAP_ESC</label>
-			<label kind="assignment" x="-390" y="-70">carga_esc += OCUP</label>
+			<label kind="assignment" x="-390" y="-70">carga_esc += OCUP, x = 0</label>
 		</transition>
 		<!-- Bloqueo mientras el aula esta en la escalera: en el MISMO paso
 		     (broadcast) se desaloja la escalera, se libera su carga y el aula
@@ -213,14 +241,35 @@ sin_ruta++</label>
 		<transition>
 			<source ref="id9"/>
 			<target ref="id10"/>
-			<label kind="guard" x="-130" y="-110">carga_sal + OCUP &lt;= CAP_SAL</label>
-			<label kind="assignment" x="-130" y="-60">carga_sal += OCUP</label>
+			<label kind="guard" x="-130" y="-110">carga_sal + OCUP &lt;= CAP_SAL &amp;&amp; x &gt;= tEscMin</label>
+			<label kind="assignment" x="-130" y="-60">carga_sal += OCUP, x = 0</label>
 		</transition>
 		<!-- Evacuar: nada se libera (capacidad total servida) -->
 		<transition>
 			<source ref="id10"/>
 			<target ref="id11"/>
+			<label kind="guard" x="120" y="-80">x &gt;= tSalMin</label>
 			<label kind="assignment" x="120" y="-60">evacuadas++</label>
+		</transition>
+	</template>
+
+	<!-- ================= PLANTILLA CIERRE ================= -->
+	<!-- Emisor permanente del canal urgente `cerrar`. Truco estandar de
+	     UPPAAL: como `cerrar` es urgente, en cuanto la guarda de cierre del
+	     Sistema se cumple el tiempo NO puede avanzar y el cierre ocurre ya.
+	     Mientras la guarda es falsa, el tiempo corre con normalidad. -->
+	<template>
+		<name x="0" y="0">Cierre</name>
+		<location id="id15" x="0" y="0">
+			<name x="-20" y="-30">Listo</name>
+		</location>
+		<init ref="id15"/>
+		<transition>
+			<source ref="id15"/>
+			<target ref="id15"/>
+			<label kind="synchronisation" x="20" y="-40">cerrar!</label>
+			<nail x="60" y="-40"/>
+			<nail x="60" y="40"/>
 		</transition>
 	</template>
 
@@ -228,13 +277,14 @@ sin_ruta++</label>
 	<system>
 sistema = Sistema();
 entorno = Entorno();
+cierre  = Cierre();
 A1 = Aula(1);
 A2 = Aula(2);
 
-system sistema, entorno, A1, A2;
+system sistema, entorno, cierre, A1, A2;
 	</system>
 
-	<!-- ================= CONSULTAS P1-P11 ================= -->
+	<!-- ================= CONSULTAS P1-P14 ================= -->
 	<queries>
 		<query>
 			<formula>A[] carga_esc &lt;= CAP_ESC &amp;&amp; carga_sal &lt;= CAP_SAL</formula>
@@ -279,6 +329,18 @@ system sistema, entorno, A1, A2;
 		<query>
 			<formula>A[] (carga_esc == ((A1.EnEscalera || A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.EnEscalera || A2.Saliendo || A2.Evacuada) ? OCUP : 0) &amp;&amp; carga_sal == ((A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.Saliendo || A2.Evacuada) ? OCUP : 0))</formula>
 			<comment>P11 (Conservacion de carga, capacidad TOTAL A.130 art. 22): la carga de cada tramo es exactamente la suma de las aulas que lo usan o ya lo usaron; nada se libera al evacuar. Contraparte de verificarCargaConsistente en VDM++. DEBE cumplirse.</comment>
+		</query>
+		<query>
+			<formula>A[] (sistema.EVACUANDO imply t &lt;= T_ESC_MAX_E + T_SAL_MAX_E)</formula>
+			<comment>P12 (Cota de tiempo): ninguna evacuacion dura mas que la suma de los peores tiempos de escalera y salida; no hay ejecuciones que se queden esperando sin fin (ni timelocks). DEBE cumplirse.</comment>
+		</query>
+		<query>
+			<formula>sup{sistema.EVACUANDO}: t</formula>
+			<comment>P13 (Peor tiempo, todos los escenarios): maximo valor de t mientras se evacua. Comparar con VDM++ (cota optimista) y con T_MAX. Detalle por escenario en consultas_tiempo.q.</comment>
+		</query>
+		<query>
+			<formula>inf{sistema.FINALIZADO}: t</formula>
+			<comment>P14 (Mejor tiempo de evacuacion completa): el instante mas temprano en que se alcanza FINALIZADO.</comment>
 		</query>
 	</queries>
 </nta>

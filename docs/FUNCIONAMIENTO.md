@@ -21,7 +21,7 @@ el diseño del sistema.
 > | Escenarios T1–T16 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
 > | Trazas combinatorias TC1–TC6 | VDMJ (Combinatorial Testing) | 477/477 casos |
 > | Obligaciones de prueba | VDMJ `pog` | 313 generadas para el modelo |
-> | Propiedades P1–P11 | UPPAAL 5.0.0 (`verifyta`) | 11/11; experimento de error con contraejemplo |
+> | Propiedades P1–P14 | UPPAAL 5.0.0 (`verifyta`) | P1–P12 se cumplen; peor tiempo 363 s, mejor 141 s; experimento de error con contraejemplo |
 >
 > **Pendiente:** cargar las **medidas reales** del pabellón (hoy hay largos de
 > referencia, ver §7). Los límites del enfoque están en la §8.
@@ -324,7 +324,7 @@ carga** (la carga de cada tramo es exactamente la suma de las aulas que lo usan)
 | **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7, en cualquier orden. |
 | **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquier tramo: el sistema **siempre** llega a `FINALIZADO` o `FINALIZADO_PARCIAL`. |
 
-### 6.3. Model checking en UPPAAL (propiedades P1–P11)
+### 6.3. Model checking en UPPAAL (propiedades P1–P14)
 
 UPPAAL verifica de forma **exhaustiva** (todos los estados alcanzables) que el
 sistema concurrente satisface las propiedades. El modelo abstrae el pabellón a su
@@ -348,6 +348,9 @@ bloquear la escalera **antes o durante** la evacuación.
 | **P9** SIN_RUTA justificado | Un aula solo queda sin ruta si la escalera está bloqueada o el aforo excede la capacidad. | I3 | satisfecha |
 | **P10** Cierre parcial seguro | `FINALIZADO_PARCIAL` solo con aulas sin ruta y el resto evacuado. | I5 | satisfecha |
 | **P11** Conservación de carga | La carga de cada tramo es la suma de las aulas que lo usan o ya lo usaron (capacidad total). | `verificarCargaConsistente` | satisfecha |
+| **P12** Cota de tiempo | Ninguna evacuación dura más que la suma de los peores tiempos de escalera y salida (sin esperas infinitas ni *timelocks*). | — | satisfecha |
+| **P13** Peor tiempo | `sup` del reloj mientras se evacua. | `tiempoEstimadoTotal` | **363 s** |
+| **P14** Mejor evacuación completa | `inf` del reloj al llegar a `FINALIZADO`. | `tiempoEstimadoTotal` | **141 s** |
 
 - **P1** es *safety* (algo malo nunca ocurre); **P4** es *liveness* (algo bueno
   ocurre eventualmente). **P6–P8** son comprobaciones de cordura que evitan que las
@@ -358,6 +361,13 @@ bloquear la escalera **antes o durante** la evacuación.
   entonces P1 **falla** y UPPAAL da un contraejemplo con `carga_esc = 160 > 150`.
   Esto demuestra que la guarda de capacidad (equivalente a la cláusula de capacidad
   de `esRutaValida`) es **necesaria** para la seguridad.
+
+- **Tiempo (autómatas temporizados).** Cada aula tarda en la escalera y en la salida
+  un tiempo dentro de un intervalo `[sola, compartida]` calculado con la fórmula SFPE
+  de §3.5. Con aforo normal, UPPAAL da un rango de **141–275 s**; VDM++ estima
+  **142.3 s** para el mismo núcleo, es decir, el **mejor caso**. El tiempo real queda
+  entre ambas cotas. Terminar en 180 s es **posible** (`E<>`) pero **no está
+  garantizado** (`A[]` falla): el mismo hallazgo que en VDM++.
 
 Salida real en `uppaal/resultados.txt`; detalle y comandos en `uppaal/README.md`.
 
@@ -413,11 +423,12 @@ artículo):
 2. **Aulas como bloques.** Cada aula se mueve como una unidad (todas sus personas
    siguen la misma ruta); no se modela el flujo individual ni la velocidad de las
    personas. La demo sí anima personas, pero es ilustrativa, no formal.
-3. **Tiempo estimado, no medido.** El tiempo se estima con el modelo hidráulico
-   del SFPE (§3.5), que el propio Handbook califica de **optimista**: es una cota
-   inferior. No incluye el tiempo de reacción (pre-movimiento) y no se validó con un
-   simulacro propio, sino por orden de magnitud con simulacros publicados. La A.130
-   no fija un tiempo máximo (art. 25), así que `T_MAX` = 180 s es una referencia.
+3. **Tiempo estimado, no medido.** VDM++ estima el tiempo con el modelo hidráulico
+   del SFPE (§3.5), que el propio Handbook califica de **optimista** (cota inferior);
+   UPPAAL lo acota por arriba con intervalos (§6.3). No incluye el tiempo de reacción
+   (pre-movimiento) y no se validó con un simulacro propio, sino por orden de magnitud
+   con simulacros publicados. La A.130 no fija un tiempo máximo (art. 25), así que
+   `T_MAX` = 180 s es una referencia.
 4. **Abstracción de UPPAAL.** El model checking cubre el núcleo de contención (2
    aulas, 1 escalera, 1 salida, un bloqueo). El pabellón completo se valida con
    escenarios y trazas en VDM++, que son pruebas extensas pero **no exhaustivas**.

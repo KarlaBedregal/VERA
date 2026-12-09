@@ -1,7 +1,8 @@
 /*
  * ============================================================
  * VERA - Consultas de verificacion (Entregable 4)
- * Propiedades P1-P11 para el modelo uppaal/VERA.xml
+ * Propiedades P1-P14 para el modelo uppaal/VERA.xml
+ * (tiempo por escenario y T_MAX: ver consultas_tiempo.q)
  *
  * Uso con la CLI de UPPAAL:
  *   verifyta -t0 VERA.xml consultas.q
@@ -78,3 +79,17 @@ A[] sistema.FINALIZADO_PARCIAL imply (sin_ruta > 0 && evacuadas + sin_ruta == N_
    Contraparte de verificarCargaConsistente en VDM++.
    Resultado esperado: SATISFECHA. */
 A[] (carga_esc == ((A1.EnEscalera || A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.EnEscalera || A2.Saliendo || A2.Evacuada) ? OCUP : 0) && carga_sal == ((A1.Saliendo || A1.Evacuada) ? OCUP : 0) + ((A2.Saliendo || A2.Evacuada) ? OCUP : 0))
+
+/* P12 - Cota de tiempo (automatas temporizados)
+   Ninguna evacuacion dura mas que la suma de los peores tiempos de
+   escalera y salida: no hay esperas sin fin ni timelocks.
+   Resultado esperado: SATISFECHA. */
+A[] (sistema.EVACUANDO imply t <= T_ESC_MAX_E + T_SAL_MAX_E)
+
+/* P13 - Peor tiempo de evacuacion (todos los escenarios).
+   Devuelve un valor. Esperado: 363 s (aforo excedido, tramos compartidos). */
+sup{sistema.EVACUANDO}: t
+
+/* P14 - Mejor tiempo de evacuacion COMPLETA.
+   Devuelve un valor. Esperado: 141 s (VDM++ estima 142.3 s). */
+inf{sistema.FINALIZADO}: t
