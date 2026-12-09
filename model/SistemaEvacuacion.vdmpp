@@ -493,6 +493,52 @@ operations
     return ok
   );
 
+  -- ----------------------------------------------------------
+  -- TIEMPO DE EVACUACIÓN (modelo hidráulico SFPE)
+  -- Es una COMPROBACIÓN, no un `inv`: el sistema no puede
+  -- garantizar el tiempo, solo estimarlo e informar qué aulas
+  -- quedan fuera del tiempo de referencia Tipos`T_MAX.
+  -- ----------------------------------------------------------
+
+  -- Tiempo estimado de un aula: el de su ruta actual o, si ya
+  -- evacuó, el de la ruta por la que salió. SIN_RUTA → 0 (no sale
+  -- por sus medios: va a rescate).
+  public pure tiempoAula: Tipos`NodoId ==> real
+  tiempoAula(a) ==
+    if a in set dom asignacion and asignacion(a) <> nil
+    then return planif.tiempoEstimadoRuta(asignacion(a))
+    else if a in set dom evacuadas
+    then return planif.tiempoEstimadoRuta(evacuadas(a).#1)
+    else return 0;
+
+  -- Tiempo estimado hasta que sale la última aula con ruta
+  public pure tiempoEstimadoTotal: () ==> real
+  tiempoEstimadoTotal() ==
+  (
+    dcl m : real := 0;
+    for all a in set dom estadoAula do
+    (
+      dcl t : real := tiempoAula(a);
+      if t > m then m := t
+    );
+    return m
+  );
+
+  -- Aulas cuyo tiempo estimado supera el de referencia
+  public pure getAulasFueraDeTiempo: () ==> set of Tipos`NodoId
+  getAulasFueraDeTiempo() ==
+  (
+    dcl r : set of Tipos`NodoId := {};
+    for all a in set dom estadoAula do
+      if tiempoAula(a) > Tipos`T_MAX then r := r union {a};
+    return r
+  );
+
+  -- Todas las aulas con ruta salen dentro del tiempo de referencia
+  public pure verificarTiempoMax: () ==> bool
+  verificarTiempoMax() ==
+    return tiempoEstimadoTotal() <= Tipos`T_MAX;
+
   -- Verifica todos los invariantes de seguridad
   public verificarTodosInvariantes: () ==> bool
   verificarTodosInvariantes() ==

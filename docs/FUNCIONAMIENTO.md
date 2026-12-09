@@ -18,9 +18,9 @@ el diseño del sistema.
 > | Comprobación | Herramienta | Resultado |
 > |---|---|---|
 > | Sintaxis y tipos | VDMJ 4.7.0 (motor de Overture) | 0 errores |
-> | Escenarios T1–T13 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
+> | Escenarios T1–T16 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
 > | Trazas combinatorias TC1–TC6 | VDMJ (Combinatorial Testing) | 477/477 casos |
-> | Obligaciones de prueba | VDMJ `pog` | 264 generadas |
+> | Obligaciones de prueba | VDMJ `pog` | 313 generadas para el modelo |
 > | Propiedades P1–P11 | UPPAAL 5.0.0 (`verifyta`) | 11/11; experimento de error con contraejemplo |
 >
 > **Pendiente:** cargar las **medidas reales** del pabellón (hoy hay largos de
@@ -48,7 +48,8 @@ salida exterior.
   Cada tramo guarda:
   - `tipo`: `<PASILLO>`, `<ESCALERA>` o `<PUERTA>` (define el factor de capacidad A.130).
   - `ancho` (metros): determina la **capacidad** del tramo según la Norma A.130.
-  - `longitud` (metros): la **distancia real**, usada por Dijkstra (RF04).
+  - `longitud` (metros): la **distancia real**; con la velocidad da el tiempo de
+    caminata que minimiza Dijkstra (RF04) y entra en la estimación de tiempo (§3.5).
   - `estado`: `<HABILITADO>` (transitable) o `<BLOQUEADO>` (obstruido).
 
   Un invariante del record impide tramos de un nodo consigo mismo y exige
@@ -166,16 +167,16 @@ tramos bloqueados o visitados:
   Usa una cola FIFO; la primera salida que alcanza es, por la propiedad del BFS,
   la de menor número de tramos.
 
-- **Dijkstra (`buscarRutaDijkstra`) — RF04** — Minimiza la **distancia real en
-  metros**, usando el campo `longitud` de cada tramo. Extrae siempre el nodo no
-  visitado con menor distancia acumulada y relaja sus vecinos; la primera salida
-  extraída es la más cercana en metros. La ruta final se reconstruye con el mapa
-  de predecesores (`reconstruirRuta`).
+- **Dijkstra (`buscarRutaDijkstra`) — RF04** — Minimiza el **tiempo de caminata**
+  (`longitud / velocidad` de cada tramo, ver §3.5). Extrae siempre el nodo no
+  visitado con menor tiempo acumulado y relaja sus vecinos; la primera salida
+  extraída es la más rápida. La ruta final se reconstruye con el mapa de
+  predecesores (`reconstruirRuta`).
 
-  **RF04** es precisamente esto: preferir la ruta **físicamente más corta en
-  metros**, aunque tenga más tramos que otra. Una ruta con más saltos pero menos
-  metros resulta elegida. Por eso `asignarTodas` usa **Dijkstra** (no BFS) para la
-  asignación real.
+  **RF04** es precisamente esto: preferir la ruta **físicamente más rápida**,
+  aunque tenga más tramos que otra. En tramos del mismo tipo equivale a la más
+  corta en metros; además penaliza las escaleras, donde se camina más lento. Por
+  eso `asignarTodas` usa **Dijkstra** (no BFS) para la asignación real.
 
 ### 3.4. Orden de asignación — estilo CCRP
 
@@ -190,6 +191,46 @@ capacidad suficiente; si la encuentra, la asigna y **reserva la capacidad**
 ya "ven" menos capacidad disponible; si no la encuentra, asigna `nil` y el aula
 quedará `SIN_RUTA`. Esto implementa el enfoque CCRP (*Capacity Constrained Routing
 for evacuation Planning*, Lu, George & Shekhar, SSTD 2005).
+
+### 3.5. Tiempo de evacuación — modelo hidráulico (SFPE)
+
+VERA estima **cuánto tarda** cada aula con el modelo hidráulico de Nelson y Mowrer
+(*SFPE Handbook of Fire Protection Engineering*):
+
+```
+tiempo(aula) = caminata + cola
+  caminata = Σ largo(tramo) / velocidad(tipo)
+  cola     = máx sobre los tramos de la ruta de  carga(tramo) / flujo(tramo)
+```
+
+| Parámetro (`Tipos`) | Valor | Significado |
+|---|---|---|
+| `K_HORIZONTAL` / `K_ESCALERA` | 1.40 / 1.08 | constante de velocidad (pasillo / escalera 7"/11") |
+| `A_DENSIDAD`, `D_DISENO` | 0.266, 1.88 pers/m² | velocidad = k·(1 − a·D) a densidad de flujo máximo (congestión) → 0.70 m/s en pasillo, 0.54 m/s en escalera |
+| `FSM_HORIZONTAL` / `FSM_ESCALERA` | 1.3 / 1.01 pers/s/m | flujo específico máximo por metro de ancho **efectivo** |
+| `CAPA_LIMITE` | 0.15 m por lado | ancho que no se usa junto a paredes y marcos |
+| `T_MAX` | 180 s | tiempo de **referencia** (la A.130 no fija uno: art. 25) |
+
+- El **ancho** (A.130) decide la capacidad y además el **flujo**: una puerta de
+  1.00 m deja pasar 1.3 × 0.70 = 0.91 pers/s.
+- Como la capacidad es el **total servido**, `carga(tramo)` es toda la gente que pasa
+  por ese tramo: su cola es lo que tarda en pasar **toda** esa gente.
+- `Dijkstra` minimiza los **segundos de caminata** (no los metros): en tramos del
+  mismo tipo es lo mismo, pero penaliza las escaleras.
+- `verificarTiempoMax` y `getAulasFueraDeTiempo` **informan**, no impiden: el
+  sistema no puede garantizar un tiempo (no es un `inv`).
+- El Handbook advierte que el modelo es **optimista**: el resultado es una
+  **cota inferior** del tiempo real.
+
+**Pabellón de referencia (30 personas/aula, 360 en total):** ≈ **225 s**. El cuello de
+botella son las **dos salidas de 1.00 m** (360 ÷ (2 × 0.91) ≈ 198 s de cola), así que
+**se supera la referencia de 180 s**. Con las medidas reales de las puertas este
+resultado puede cambiar. Como orden de magnitud es coherente con simulacros
+universitarios publicados: 5–8 min en simulacros sísmicos de una universidad en
+Pakistán (AEES 2019, tiempo total con reacción incluida) y la base de 47 simulacros en
+15 edificios universitarios de Valladolid (PLOS ONE 2020). Aquí no se incluye el
+tiempo de reacción. Sin simulacro propio, esa comparación reemplaza a la
+"evacuación patrón" de la A.130 (art. 25).
 
 ---
 
@@ -242,7 +283,7 @@ automáticamente tras cada cambio de estado, no solo cuando un test los llama.
 La validación tiene dos frentes complementarios: **pruebas basadas en escenarios**
 (VDM++/Overture) y **model checking exhaustivo** (UPPAAL).
 
-### 6.1. Escenarios de prueba T1–T13 (clase `Test`)
+### 6.1. Escenarios de prueba T1–T16 (clase `Test`)
 
 Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 
@@ -257,10 +298,13 @@ Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 | **T7** Bloqueo sin impacto | Se bloquea un tramo que ninguna ruta usaba: las rutas asignadas **no cambian** (estabilidad); invariantes intactos. |
 | **T8** Escalabilidad | Genera pabellones de 1, 3 y 6 pisos: la evacuación termina sin error y los invariantes se mantienen; nodos/tramos crecen linealmente. |
 | **T9** Finalizar con gente | El sistema está `EVACUANDO` con aulas aún ocupadas: la **precondición** de `finalizarEvacuacion` es **falsa**. `T9_forzarViolacion()` debe producir un *Precondition failure* (evidencia de I5). **Este test no "pasa": demuestra un rechazo esperado.** |
-| **T10** Dijkstra por distancia (RF04) | Dos rutas a salida: una con **menos tramos pero más metros**, otra con **más tramos pero menos metros**. BFS elige la primera; **Dijkstra elige la segunda** (menos metros). Demuestra RF04. |
+| **T10** Dijkstra por distancia (RF04) | Dos rutas a salida: una con **menos tramos pero más metros**, otra con **más tramos pero menos metros** (todos pasillos). BFS elige la primera; **Dijkstra elige la segunda** (menos segundos de caminata). Demuestra RF04. |
 | **T11** Ciclo completo (RF05) | Se confirman todas las aulas: ocupación total 0, la carga de los tramos **se conserva** (total servido), `finalizarEvacuacion` → `FINALIZADO`; se cumplen I1–I5. |
 | **T12** Finalización parcial | Con ambas escaleras del piso 2 bloqueadas y el resto evacuado: `finalizarEvacuacion` no aplica (120 personas dentro) pero `finalizarParcial` sí → `FINALIZADO_PARCIAL`; I5 parcial se cumple. |
 | **T13** Reasignación CCRP | Se bloquea la escalera 2161: la capacidad restante de la 2162 va **primero al piso 2**; la carga de cada tramo es exactamente la suma de sus aulas (sin fugas); I1–I4 se cumplen. |
+| **T14** Tiempo a mano | Pabellón lineal (puerta 1.00 m + pasillo 12 m), 60 personas: el tiempo del modelo coincide con el cálculo a mano, 20.0 s de caminata + 65.9 s de cola = **85.9 s**. |
+| **T15** Gente y ancho | Duplicar la gente agrega exactamente 60/0.91 s de cola; con una puerta de 2.00 m la misma gente sale más rápido. |
+| **T16** Tiempo máximo | 60 personas cumplen `T_MAX`; 200 personas por una puerta de 1.00 m **caben** (capacidad 200) pero tardan ≈ 240 s: `verificarTiempoMax` es falso y el aula se reporta. |
 
 Cómo ejecutar (resumen): en Overture, seleccionar la clase `Test`, lanzar como
 *VDM Launch Configuration* y llamar cada operación `T1_…()`. El resultado esperado
@@ -369,9 +413,11 @@ artículo):
 2. **Aulas como bloques.** Cada aula se mueve como una unidad (todas sus personas
    siguen la misma ruta); no se modela el flujo individual ni la velocidad de las
    personas. La demo sí anima personas, pero es ilustrativa, no formal.
-3. **Sin tiempo.** Ni VDM++ ni UPPAAL usan relojes: se verifica que la evacuación
-   **termina** y respeta el aforo, no **cuánto tarda**. Estimar tiempos (p. ej. con
-   relojes de UPPAAL o la fórmula de flujo de la A.130) es trabajo futuro.
+3. **Tiempo estimado, no medido.** El tiempo se estima con el modelo hidráulico
+   del SFPE (§3.5), que el propio Handbook califica de **optimista**: es una cota
+   inferior. No incluye el tiempo de reacción (pre-movimiento) y no se validó con un
+   simulacro propio, sino por orden de magnitud con simulacros publicados. La A.130
+   no fija un tiempo máximo (art. 25), así que `T_MAX` = 180 s es una referencia.
 4. **Abstracción de UPPAAL.** El model checking cubre el núcleo de contención (2
    aulas, 1 escalera, 1 salida, un bloqueo). El pabellón completo se valida con
    escenarios y trazas en VDM++, que son pruebas extensas pero **no exhaustivas**.
@@ -380,10 +426,10 @@ artículo):
 6. **Ruta asignada ≠ ruta óptima global.** La asignación es voraz por prioridad
    (estilo CCRP: piso alto, luego mayor ocupación). Puede dejar `SIN_RUTA` a un
    aula que con otro reparto sí cabría; no se garantiza el óptimo.
-7. **Datos.** Los largos de varios tramos son valores de referencia hasta tener las
-   mediciones de campo; afectan a qué ruta elige Dijkstra, no a la seguridad (la
-   capacidad depende del ancho).
-8. **Obligaciones de prueba.** Las 264 obligaciones del POG se generaron, pero no
+7. **Datos.** Los largos de varios tramos y el ancho de las puertas son valores de
+   referencia hasta tener las mediciones de campo. Los largos afectan a la ruta que
+   elige Dijkstra y al tiempo; los anchos, a la capacidad y al tiempo de cola.
+8. **Obligaciones de prueba.** Las 313 obligaciones del POG (modelo) se generaron, pero no
    se descargaron con un demostrador; su cumplimiento se respalda con pruebas, no
    con demostración.
 

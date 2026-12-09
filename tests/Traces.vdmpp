@@ -81,12 +81,14 @@ operations
 -- COMPROBACIÓN DE INVARIANTES (tras cada paso de una traza)
 -- ============================================================
 
-  -- Falla (error) si se viola I1–I5 o la conservación de carga.
+  -- Falla (error) si se viola I1–I5 o la conservación de carga, o si
+  -- el tiempo estimado no está definido (negativo o división por 0).
   -- El CT reporta el caso como FAILED indicando la secuencia exacta.
   private comprobar: () ==> ()
   comprobar() ==
     if not (se.verificarTodosInvariantes() and
-            se.verificarCargaConsistente())
+            se.verificarCargaConsistente() and
+            se.tiempoEstimadoTotal() >= 0)
     then error;
 
 -- ============================================================

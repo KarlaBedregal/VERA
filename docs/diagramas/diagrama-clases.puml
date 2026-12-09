@@ -27,6 +27,11 @@ class Tipos <<utilidad/tipos>> {
   +capacidad(t : Tramo) : nat1
   +capacidadResidual(t, carga) : nat
   +capacidadPorAncho(tipo, ancho) : nat1
+  __ tiempo (SFPE) __
+  +K_HORIZONTAL, K_ESCALERA, FSM_*, T_MAX = 180 s
+  +velocidad(tipo) : real
+  +tiempoCaminata(t) : real
+  +flujoTramo(t) : real
 }
 
 note bottom of Tipos
@@ -77,6 +82,7 @@ class Planificador {
   +getCarga() / getCargaTramo(tid) : nat
   +getCapacidadResidual(tid) : nat
   +reiniciarCarga()
+  +tiempoEstimadoRuta(ruta) : real
   __ funciones puras __
   +esRutaValida(...) : bool
   +rutaUsaTramo(ruta, tid, tramos) : bool
@@ -87,6 +93,7 @@ class SistemaEvacuacion {
   #asignacion : map NodoId to [Ruta]
   #estadoAula : map NodoId to EstadoAula
   #ocupacion : map NodoId to nat
+  #evacuadas : map NodoId to (Ruta * nat)
   #pabellon : Pabellon
   #planif : Planificador
   __ ciclo de vida __
@@ -103,6 +110,10 @@ class SistemaEvacuacion {
   +verificarI1() .. verificarI5() : bool
   +verificarTodosInvariantes() : bool
   +verificarCargaConsistente() : bool
+  __ tiempo __
+  +tiempoAula(a) / tiempoEstimadoTotal() : real
+  +verificarTiempoMax() : bool
+  +getAulasFueraDeTiempo() : set of NodoId
   __ invariantes I1-I5 (I4, I5 como inv) __
 }
 

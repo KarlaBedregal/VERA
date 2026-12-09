@@ -41,6 +41,38 @@ values
   -- Usado como referencia en el pabellón de referencia
   public OCUPACION_AULA : nat1 = 30;
 
+  -- ─── Modelo de TIEMPO (hidráulico, SFPE Handbook) ─────────
+  -- Nelson y Mowrer, SFPE Handbook of Fire Protection Engineering,
+  -- cap. "Employing the Hydraulic Model in Assessing Emergency
+  -- Movement". Velocidad S = k·(1 − a·D) (m/s), D = densidad (pers/m²).
+  -- OJO: el propio Handbook advierte que el modelo es OPTIMISTA;
+  -- el tiempo calculado es una COTA INFERIOR del tiempo real.
+  -- Valores a confirmar con el Handbook (fuentes secundarias:
+  -- FEMTC 2011/2022, Fire Technology 2020).
+
+  -- Constante k de velocidad: superficie horizontal / escalera 7"/11"
+  public K_HORIZONTAL : real = 1.40;
+  public K_ESCALERA   : real = 1.08;
+
+  -- Coeficiente a de la relación velocidad-densidad
+  public A_DENSIDAD : real = 0.266;
+
+  -- Densidad de diseño: la de flujo máximo (~1.88 pers/m²), es
+  -- decir, evacuación CONGESTIONADA (conservador frente a la libre)
+  public D_DISENO : real = 1.88;
+
+  -- Flujo específico máximo (pers/s por metro de ancho EFECTIVO)
+  public FSM_HORIZONTAL : real = 1.3;   -- pasillos y puertas
+  public FSM_ESCALERA   : real = 1.01;  -- escalera 7"/11"
+
+  -- Capa límite: ancho que la gente no usa junto a paredes/marcos (m/lado)
+  public CAPA_LIMITE : real = 0.15;
+
+  -- Tiempo máximo de desplazamiento de REFERENCIA (s). La A.130 NO
+  -- fija un tiempo (art. 25: solo referencia para simulacros); 180 s
+  -- es el valor usado en la práctica peruana (p. ej. OSITRAN 033-2020).
+  public T_MAX : real = 180.0;
+
 -- ============================================================
 -- TIPOS BÁSICOS
 -- Identificadores únicos para nodos y tramos del grafo.
@@ -223,5 +255,37 @@ functions
   public longitudRuta: Ruta -> nat1
   longitudRuta(r) == len r - 1
   pre len r >= 2;
+
+  -- ----------------------------------------------------------
+  -- TIEMPO (modelo hidráulico)
+  -- ----------------------------------------------------------
+
+  -- Velocidad de desplazamiento (m/s) a la densidad de diseño
+  public velocidad: TipoTramo -> real
+  velocidad(tipo) ==
+    (if tipo = <ESCALERA> then K_ESCALERA else K_HORIZONTAL) *
+    (1 - A_DENSIDAD * D_DISENO)
+  post RESULT > 0;
+
+  -- Tiempo de caminata de un tramo (s) = largo / velocidad
+  public tiempoCaminata: Tramo -> real
+  tiempoCaminata(t) == t.longitud / velocidad(t.tipo)
+  post RESULT > 0;
+
+  -- Ancho efectivo (m): ancho menos la capa límite de cada lado.
+  -- Mínimo 0.10 m para tramos muy estrechos (evita flujo nulo).
+  public anchoEfectivo: Tramo -> real
+  anchoEfectivo(t) ==
+    let e = t.ancho - 2 * CAPA_LIMITE in
+      if e > 0.10 then e else 0.10
+  post RESULT > 0;
+
+  -- Flujo del tramo (pers/s) = flujo específico × ancho efectivo.
+  -- Aquí entra el ANCHO real: un tramo más ancho deja pasar más rápido.
+  public flujoTramo: Tramo -> real
+  flujoTramo(t) ==
+    (if t.tipo = <ESCALERA> then FSM_ESCALERA else FSM_HORIZONTAL) *
+    anchoEfectivo(t)
+  post RESULT > 0;
 
 end Tipos

@@ -138,14 +138,16 @@ operations
 -- ============================================================
 
   -- ----------------------------------------------------------
-  -- buscarRutaDijkstra: ruta de MENOR DISTANCIA EN METROS desde
+  -- buscarRutaDijkstra: ruta de MENOR TIEMPO DE CAMINATA desde
   -- `origen` hasta la salida más cercana, respetando la capacidad
   -- residual de cada tramo (Norma A.130). Implementa RF04.
   --
   -- Diferencia con buscarRuta (BFS): el BFS minimiza el NÚMERO de
-  -- tramos; Dijkstra minimiza la LONGITUD real acumulada usando el
-  -- campo `longitud` de cada tramo. Una ruta con más tramos pero
-  -- físicamente más corta en metros resulta preferida.
+  -- tramos; Dijkstra minimiza los SEGUNDOS de caminata acumulados
+  -- (Tipos`tiempoCaminata = longitud / velocidad). En tramos del
+  -- mismo tipo equivale a minimizar metros; además penaliza las
+  -- escaleras, donde se camina más lento. Una ruta con más tramos
+  -- pero más rápida resulta preferida.
   --
   -- Pre : el nodo origen existe en el grafo y no es una salida.
   -- Post: si el resultado no es nil, cumple esRutaValida.
@@ -185,7 +187,7 @@ operations
                and t.destino not in set visitados
             then
             (
-              dcl nuevaDist : real := dist(u) + t.longitud;
+              dcl nuevaDist : real := dist(u) + Tipos`tiempoCaminata(t);
               if t.destino not in set dom dist or
                  nuevaDist < dist(t.destino)
               then
@@ -298,6 +300,50 @@ operations
                         pabellon.getSalidas(),
                         carga,
                         0);
+
+-- ============================================================
+-- TIEMPO ESTIMADO DE UNA RUTA (modelo hidráulico SFPE)
+--   tiempo = caminata + cola
+--   caminata = Σ longitud / velocidad de cada tramo
+--   cola     = máx. sobre los tramos de carga(tramo) / flujo(tramo)
+-- Como la capacidad es el TOTAL servido, carga(tramo) es el total
+-- de personas que pasan por ese tramo: su cola es lo que tarda en
+-- pasar TODA esa gente por el cuello de botella.
+-- ============================================================
+
+  public pure tiempoCaminataRuta: Tipos`Ruta ==> real
+  tiempoCaminataRuta(ruta) ==
+  (
+    dcl s : real := 0;
+    for i = 1 to len ruta - 1 do
+    (
+      dcl t : [Tipos`Tramo] := pabellon.getTramoEntre(ruta(i), ruta(i+1));
+      if t <> nil then s := s + Tipos`tiempoCaminata(t)
+    );
+    return s
+  );
+
+  public pure tiempoColaRuta: Tipos`Ruta ==> real
+  tiempoColaRuta(ruta) ==
+  (
+    dcl m : real := 0;
+    for i = 1 to len ruta - 1 do
+    (
+      dcl t : [Tipos`Tramo] := pabellon.getTramoEntre(ruta(i), ruta(i+1));
+      if t <> nil
+      then
+      (
+        dcl c : nat := if t.id in set dom carga then carga(t.id) else 0;
+        dcl q : real := c / Tipos`flujoTramo(t);
+        if q > m then m := q
+      )
+    );
+    return m
+  );
+
+  public pure tiempoEstimadoRuta: Tipos`Ruta ==> real
+  tiempoEstimadoRuta(ruta) ==
+    return tiempoCaminataRuta(ruta) + tiempoColaRuta(ruta);
 
 -- ============================================================
 -- GESTIÓN DE CARGA DE TRAMOS
