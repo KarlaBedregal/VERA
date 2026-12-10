@@ -25,8 +25,9 @@
 --                          sistema SIEMPRE llega a FINALIZADO o
 --                          FINALIZADO_PARCIAL (equivale a P4 de UPPAAL)
 --   TC7: Optimalidad     — 3 aforos × 1–2 bloqueos (3 × (7 + 49) = 168):
---                          la asignación de CCRP siempre es factible y
---                          nunca supera al óptimo por fuerza bruta
+--                          CCRP <= óptimo <= flujo máximo, y la
+--                          asignación por grupos es factible y no
+--                          supera el flujo máximo
 --
 -- Cómo ejecutar (VS Code / Overture): panel "Combinatorial Testing"
 -- → clase Traces → ejecutar todas. Por consola (VDMJ):
@@ -98,6 +99,9 @@ operations
 -- bruta: falla si la de CCRP no es factible o si (absurdo) lleva a
 -- más personas que el óptimo. Una brecha > 0 NO falla: es la
 -- limitación conocida de la heurística voraz (ver T18 en Test).
+-- También exige óptimo <= flujo máximo, y que la asignación por
+-- grupos (con un planificador nuevo, sin carga) sea factible y no
+-- supere el flujo máximo.
   public compararConOptimo: () ==> ()
   compararConOptimo() ==
   (
@@ -105,9 +109,15 @@ operations
       {a |-> se.getOcupacion(a) | a in set pb.getAulas()};
     dcl asig : Optimalidad`Asignacion := se.getTodasAsignaciones();
     dcl opt  : Optimalidad`Asignacion := Optimalidad`optimoFuerzaBruta(pb, ocup);
+    dcl fl   : nat := Optimalidad`flujoMaximo(pb, ocup);
+    dcl plg  : Planificador := new Planificador(pb);
+    dcl gr   : Optimalidad`Grupos := plg.asignarPorGrupos(ocup);
     if not (Optimalidad`esFactible(asig, ocup, pb.getTramos(), pb.getSalidas()) and
             Optimalidad`personasConRuta(asig, ocup) <=
-            Optimalidad`personasConRuta(opt, ocup))
+            Optimalidad`personasConRuta(opt, ocup) and
+            Optimalidad`personasConRuta(opt, ocup) <= fl and
+            Optimalidad`esFactibleGrupos(gr, ocup, pb.getTramos(), pb.getSalidas()) and
+            Optimalidad`totalGrupos(gr) <= fl)
     then error;
     comprobar()
   );
@@ -287,7 +297,7 @@ traces
   -- Con 30, 80 y 120 personas por aula (la escalera de cap 150
   -- solo limita desde 80) y 1 o 2 bloqueos de tramos de aula,
   -- pasillo, escalera o salida (99999 no existe = "sin bloqueo"),
-  -- la asignación de CCRP debe ser factible y no superar al óptimo.
+  -- CCRP <= óptimo <= flujo máximo, y grupos factible <= flujo.
   -- ──────────────────────────────────────────────────────────
   TC7_Optimalidad:
     let n in set {30, 80, 120} in prepararAforo(n);

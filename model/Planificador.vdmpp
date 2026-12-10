@@ -275,7 +275,7 @@ operations
                    ocupacion(b) > ocupacion(a))
               in a;
 
-        -- Buscar la ruta MÁS CORTA EN METROS (Dijkstra, RF04) con
+        -- Buscar la ruta MÁS RÁPIDA (Dijkstra, RF04) con
         -- capacidad suficiente, solo si el aula tiene ocupantes
         dcl ruta : [Tipos`Ruta] := nil;
         if ocupacion(siguiente) > 0
@@ -344,6 +344,88 @@ operations
   public pure tiempoEstimadoRuta: Tipos`Ruta ==> real
   tiempoEstimadoRuta(ruta) ==
     return tiempoCaminataRuta(ruta) + tiempoColaRuta(ruta);
+
+  -- ----------------------------------------------------------
+  -- asignarPorGrupos (Fase 14): como asignarTodas, pero si un aula
+  -- NO cabe entera en ninguna ruta, se divide en GRUPOS que llenan
+  -- la capacidad residual de las rutas disponibles (de la más
+  -- rápida a la más lenta). Si cabe entera, va entera por su ruta
+  -- más rápida (mismo resultado que asignarTodas).
+  -- Resultado: aula → [(ruta, personas), ...]; [] si nadie cabe.
+  -- Las personas que no entran en ningún grupo quedan sin ruta.
+  -- No reemplaza a asignarTodas en el sistema (el estado de
+  -- SistemaEvacuacion es por aula entera): mide cuánto se gana
+  -- dividiendo, frente a la cota de Optimalidad`flujoMaximo.
+  -- ----------------------------------------------------------
+  public asignarPorGrupos: map Tipos`NodoId to nat ==>
+                           map Tipos`NodoId to seq of (Tipos`Ruta * nat1)
+  asignarPorGrupos(ocupacion) ==
+    (
+      dcl pendientes : set of Tipos`NodoId := dom ocupacion;
+      dcl grupos : map Tipos`NodoId to seq of (Tipos`Ruta * nat1) := {|->};
+      while pendientes <> {} do
+      (
+        dcl nm : map Tipos`NodoId to Tipos`Nodo := pabellon.getNodos();
+        dcl sig : Tipos`NodoId :=
+              let a in set pendientes be st
+                not exists b in set pendientes &
+                  nm(b).piso > nm(a).piso or
+                  (nm(b).piso = nm(a).piso and ocupacion(b) > ocupacion(a))
+              in a;
+        dcl resto : nat := ocupacion(sig);
+        dcl lista : seq of (Tipos`Ruta * nat1) := [];
+        dcl ruta  : [Tipos`Ruta] := nil;
+        if resto > 0 then ruta := siguienteRuta(sig, resto);
+        while ruta <> nil do
+        (
+          dcl k : nat1 := let c = cuelloRuta(ruta) in
+                            if c < resto then c else resto;
+          reservarCapacidad(ruta, k);
+          lista := lista ^ [mk_(ruta, k)];
+          resto := resto - k;
+          ruta := if resto > 0 then siguienteRuta(sig, resto) else nil
+        );
+        grupos := grupos ++ {sig |-> lista};
+        pendientes := pendientes \ {sig}
+      );
+      return grupos
+    )
+  pre  forall a in set dom ocupacion & a in set pabellon.getAulas()
+  post dom RESULT = dom ocupacion and
+       forall a in set dom RESULT &
+         forall i in set inds RESULT(a) &
+           RESULT(a)(i).#1(1) = a and
+           RESULT(a)(i).#1(len RESULT(a)(i).#1) in set pabellon.getSalidas();
+
+  -- Ruta para el siguiente grupo: entera si cabe; si no, la más
+  -- rápida con al menos 1 lugar libre.
+  private siguienteRuta: Tipos`NodoId * nat1 ==> [Tipos`Ruta]
+  siguienteRuta(a, personas) ==
+  (
+    dcl r : [Tipos`Ruta] := buscarRutaDijkstra(a, personas);
+    if r = nil then r := buscarRutaDijkstra(a, 1);
+    return r
+  )
+  pre a in set pabellon.getAulas() and a not in set pabellon.getSalidas();
+
+  -- Capacidad residual mínima a lo largo de una ruta
+  private cuelloRuta: Tipos`Ruta ==> nat
+  cuelloRuta(ruta) ==
+  (
+    dcl m : nat := 0;
+    dcl primero : bool := true;
+    for i = 1 to len ruta - 1 do
+    (
+      dcl t : [Tipos`Tramo] := pabellon.getTramoEntre(ruta(i), ruta(i+1));
+      if t <> nil
+      then
+        let c = Tipos`capacidadResidual(t,
+                  if t.id in set dom carga then carga(t.id) else 0) in
+          if primero or c < m then ( m := c; primero := false )
+    );
+    return m
+  )
+  pre len ruta >= 2;
 
 -- ============================================================
 -- GESTIÓN DE CARGA DE TRAMOS

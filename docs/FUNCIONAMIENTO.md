@@ -18,9 +18,9 @@ el diseño del sistema.
 > | Comprobación | Herramienta | Resultado |
 > |---|---|---|
 > | Sintaxis y tipos | VDMJ 4.7.0 (motor de Overture) | 0 errores |
-> | Escenarios T1–T18 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
+> | Escenarios T1–T20 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
 > | Trazas combinatorias TC1–TC7 | VDMJ (Combinatorial Testing) | 645/645 casos |
-> | Obligaciones de prueba | VDMJ `pog` | 354 generadas para el modelo |
+> | Obligaciones de prueba | VDMJ `pog` | 934 generadas para el modelo (195 de contenido + 739 que VDMJ marca *Unchecked in VDM++*) |
 > | Propiedades P1–P14 | UPPAAL 5.0.0 (`verifyta`) | P1–P12 se cumplen; peor tiempo 363 s, mejor 141 s; experimento de error con contraejemplo |
 >
 > **Pendiente:** cargar las **medidas reales** del pabellón (hoy hay largos de
@@ -264,6 +264,42 @@ pabellón de referencia no pasa porque todas las aulas de un piso comparten las
 mismas escaleras. El criterio de óptimo es "máximo de personas con ruta"; el
 desempate por tiempo queda como trabajo futuro.
 
+### 3.7. Cota de flujo máximo y aulas en grupos
+
+**Flujo máximo** (``Optimalidad`flujoMaximo``, algoritmo de Edmonds-Karp). Arma una
+red con los tramos habilitados (capacidad A.130), una fuente que entrega a cada aula
+su ocupación y un sumidero que recibe de las salidas. El flujo máximo es la cantidad
+de personas que **podrían** salir si se pudieran repartir libremente entre rutas. Es
+una **relajación** del problema, así que ninguna asignación la supera:
+
+```
+CCRP (aulas enteras)  <=  óptimo por aulas enteras  <=  flujo máximo
+```
+
+A diferencia de la fuerza bruta, es polinomial: sirve en cualquier pabellón.
+
+**Aulas en grupos** (``Planificador`asignarPorGrupos``). Igual que CCRP, pero si un
+aula **no cabe entera** en ninguna ruta, se divide en grupos que llenan la capacidad
+que queda en las rutas disponibles, de la más rápida a la más lenta. Si cabe entera,
+va entera (mismo resultado que CCRP).
+
+| Personas por aula (pabellón generado de 2 pisos) | CCRP | Óptimo por aulas | **Grupos** | **Flujo máximo** |
+|---|---|---|---|---|
+| 30 | 120 | 120 | 120 | 120 |
+| 80 | 240 | 240 | **310** | 310 |
+| 120 | 240 | 240 | **390** | 390 |
+| 200 | 400 | 400 | 400 | 400 |
+
+**Hallazgo.** Mover aulas enteras es lo que más limita: con 120 personas por aula,
+dividir en grupos evacúa **150 personas más (+62 %)** y alcanza el flujo máximo. La
+causa es que una escalera de 150 no puede llevar dos aulas de 120 enteras, pero sí
+una y media. En el contraejemplo de T18 dividir **no** basta (100 frente a un flujo
+de 200): la asignación por grupos sigue siendo voraz.
+
+**Alcance.** `asignarPorGrupos` mide la ganancia; **no** reemplaza a `asignarTodas`
+en el sistema, porque el estado de `SistemaEvacuacion` (I1–I5, trazas, UPPAAL y
+demo) es por aula entera. Integrarlo es trabajo futuro (ver §8).
+
 ## 4. Qué pasa ante un bloqueo
 
 Durante la evacuación puede dañarse u obstruirse una conexión. La operación
@@ -313,7 +349,7 @@ automáticamente tras cada cambio de estado, no solo cuando un test los llama.
 La validación tiene dos frentes complementarios: **pruebas basadas en escenarios**
 (VDM++/Overture) y **model checking exhaustivo** (UPPAAL).
 
-### 6.1. Escenarios de prueba T1–T18 (clase `Test`)
+### 6.1. Escenarios de prueba T1–T20 (clase `Test`)
 
 Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 
@@ -336,6 +372,8 @@ Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 | **T15** Gente y ancho | Duplicar la gente agrega exactamente 60/0.91 s de cola; con una puerta de 2.00 m la misma gente sale más rápido. |
 | **T16** Tiempo máximo | 60 personas cumplen `T_MAX`; 200 personas por una puerta de 1.00 m **caben** (capacidad 200) pero tardan ≈ 240 s: `verificarTiempoMax` es falso y el aula se reporta. |
 | **T17** CCRP alcanza el óptimo | Pabellón generado de 2 pisos con 30, 80 y 120 personas por aula: la asignación de CCRP es factible y lleva tantas personas como el óptimo por fuerza bruta (brecha 0). |
+| **T19** Cota de flujo máximo | Pabellón generado: el flujo es 120, 310 y 390 con 30, 80 y 120 personas por aula (calculado a mano), y 240 con la escalera bloqueada. Se cumple CCRP ≤ óptimo ≤ flujo. |
+| **T20** Aulas en grupos | Con 80 y 120 personas por aula, CCRP lleva 240 y la asignación por grupos 310 y 390 (= flujo máximo), respetando capacidades; alguna aula sale solo en parte. En el contraejemplo de T18 los grupos no ayudan (100 frente a 200). |
 | **T18** CCRP no es óptimo | Contraejemplo (§3.6): CCRP lleva 100 personas, el óptimo 200. La asignación de CCRP sigue cumpliendo I1–I4. **Es un hallazgo, no un error.** |
 
 Cómo ejecutar (resumen): en Overture, seleccionar la clase `Test`, lanzar como
@@ -355,7 +393,7 @@ carga** (la carga de cada tramo es exactamente la suma de las aulas que lo usan)
 | **TC1–TC4** | 6 | Flujo nominal y bloqueos puntuales de escalera y salidas. |
 | **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7, en cualquier orden. |
 | **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquier tramo: el sistema **siempre** llega a `FINALIZADO` o `FINALIZADO_PARCIAL`. |
-| **TC7** Optimalidad | 168 | 30/80/120 personas por aula y 1–2 bloqueos: la asignación de CCRP es factible y nunca supera al óptimo por fuerza bruta. |
+| **TC7** Optimalidad | 168 | 30/80/120 personas por aula y 1–2 bloqueos: CCRP es factible y CCRP ≤ óptimo ≤ flujo máximo; la asignación por grupos es factible y no supera el flujo. |
 
 ### 6.3. Model checking en UPPAAL (propiedades P1–P14)
 
@@ -453,9 +491,11 @@ artículo):
    flujo (personas por segundo). Es la lectura literal y conservadora de la norma: un
    tramo ya "gastado" por aulas evacuadas no se reutiliza. La dinámica (cuánto tarda
    la gente en pasar) se aborda aparte con el modelo de tiempo.
-2. **Aulas como bloques.** Cada aula se mueve como una unidad (todas sus personas
-   siguen la misma ruta); no se modela el flujo individual ni la velocidad de las
-   personas. La demo sí anima personas, pero es ilustrativa, no formal.
+2. **Aulas como bloques.** En el sistema cada aula se mueve como una unidad (todas
+   sus personas siguen la misma ruta). §3.7 mide el costo: con 120 personas por aula,
+   dividir en grupos evacuaría un 62 % más. `asignarPorGrupos` existe y está probada,
+   pero no está integrada al estado del sistema (I1–I5, UPPAAL, demo). No se modela
+   el movimiento individual; la demo anima personas solo como ilustración.
 3. **Tiempo estimado, no medido.** VDM++ estima el tiempo con el modelo hidráulico
    del SFPE (§3.5), que el propio Handbook califica de **optimista** (cota inferior);
    UPPAAL lo acota por arriba con intervalos (§6.3). No incluye el tiempo de reacción
@@ -472,11 +512,13 @@ artículo):
    aula que con otro reparto sí cabría: T18 lo demuestra con un contraejemplo
    (100 frente a 200 personas). El óptimo está especificado (`Optimalidad`, §3.6) y
    se calcula por fuerza bruta solo en pabellones pequeños; en el de referencia
-   CCRP lo alcanza (T17, TC7).
+   CCRP lo alcanza (T17, TC7). Para pabellones grandes queda la cota del flujo
+   máximo (§3.7).
 7. **Datos.** Los largos de varios tramos y el ancho de las puertas son valores de
    referencia hasta tener las mediciones de campo. Los largos afectan a la ruta que
    elige Dijkstra y al tiempo; los anchos, a la capacidad y al tiempo de cola.
-8. **Obligaciones de prueba.** Las 354 obligaciones del POG (modelo) se generaron, pero no
+8. **Obligaciones de prueba.** Las 934 obligaciones del POG (modelo; 739 de ellas marcadas
+   *Unchecked in VDM++* por VDMJ) se generaron, pero no
    se descargaron con un demostrador; su cumplimiento se respalda con pruebas, no
    con demostración.
 

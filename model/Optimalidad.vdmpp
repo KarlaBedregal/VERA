@@ -24,6 +24,14 @@
 -- tramos (no aumenta ninguna carga) y lleva a la misma gente. Así
 -- que siempre existe un óptimo formado solo por caminos simples.
 --
+-- Cota superior por FLUJO MÁXIMO (Fase 14, `flujoMaximo`):
+-- Edmonds-Karp sobre el grafo de tramos habilitados, con fuente →
+-- aulas (ocupación) y salidas → sumidero. Es la RELAJACIÓN del
+-- problema: la gente se puede repartir libremente entre rutas.
+-- Ninguna asignación (por aulas enteras o por grupos) lleva a más
+-- personas: ccrp <= óptimo <= flujoMaximo. Es polinomial, así que
+-- sirve también para pabellones grandes.
+--
 -- Alcance: asignación INICIAL o tras bloqueos, ANTES de evacuar
 -- (no considera la carga ya consumida por aulas evacuadas).
 --
@@ -36,6 +44,15 @@ types
 
   -- Asignación: aula → ruta (nil = sin ruta)
   public Asignacion = map Tipos`NodoId to [Tipos`Ruta];
+
+  -- Asignación por grupos: aula → lista de (ruta, personas)
+  public Grupos = map Tipos`NodoId to seq of (Tipos`Ruta * nat1);
+
+values
+
+  -- Nodos ficticios del flujo (los NodoId reales son nat1)
+  FUENTE   : int = 0;
+  SUMIDERO : int = -1;
 
 functions
 
@@ -126,7 +143,121 @@ functions
   pre aulas subset dom opciones
   measure card aulas;
 
+  -- Personas de una lista de grupos
+  public personasGrupos: seq of (Tipos`Ruta * nat1) -> nat
+  personasGrupos(s) ==
+    if s = [] then 0 else (hd s).#2 + personasGrupos(tl s)
+  measure len s;
+
+  -- Personas de una lista de grupos que pasan por el tramo t
+  public cargaSeq: seq of (Tipos`Ruta * nat1) * Tipos`Tramo -> nat
+  cargaSeq(s, t) ==
+    if s = [] then 0
+    else (if usaTramo((hd s).#1, t) then (hd s).#2 else 0) + cargaSeq(tl s, t)
+  measure len s;
+
+  -- Carga total de un tramo en una asignación por grupos
+  public cargaGrupos: Grupos * Tipos`Tramo -> nat
+  cargaGrupos(g, t) ==
+    if dom g = {} then 0
+    else let a in set dom g in cargaSeq(g(a), t) + cargaGrupos({a} <-: g, t)
+  measure card dom g;
+
+  -- Total de personas con ruta en una asignación por grupos
+  public totalGrupos: Grupos -> nat
+  totalGrupos(g) ==
+    if dom g = {} then 0
+    else let a in set dom g in personasGrupos(g(a)) + totalGrupos({a} <-: g)
+  measure card dom g;
+
+  -- FACTIBLE por grupos: cada grupo sale de su aula por un camino
+  -- habilitado, ningún aula reparte más gente de la que tiene y
+  -- ningún tramo supera su capacidad A.130.
+  public esFactibleGrupos: Grupos * map Tipos`NodoId to nat *
+                           map Tipos`TramoId to Tipos`Tramo * set of Tipos`NodoId
+                           -> bool
+  esFactibleGrupos(g, ocup, tm, sal) ==
+    (forall a in set dom g &
+       personasGrupos(g(a)) <= ocup(a) and
+       forall i in set inds g(a) &
+         g(a)(i).#1(1) = a and esCamino(g(a)(i).#1, tm, sal))
+    and
+    (forall tid in set dom tm &
+       cargaGrupos(g, tm(tid)) <= Tipos`capacidad(tm(tid)))
+  pre dom g subset dom ocup;
+
+  -- Valor de un arco en la red residual (0 si no existe)
+  valor: map (int * int) to int * (int * int) -> int
+  valor(res, k) == if k in set dom res then res(k) else 0;
+
+  -- Vecinos de u con capacidad residual positiva
+  vecinos: map (int * int) to int * int -> set of int
+  vecinos(res, u) == {k.#2 | k in set dom res & k.#1 = u and res(k) > 0};
+
 operations
+
+  -- ----------------------------------------------------------
+  -- flujoMaximo (Edmonds-Karp): máximo de personas que pueden
+  -- llegar a una salida si se reparten libremente entre rutas.
+  -- Cota superior de cualquier asignación (Fase 14).
+  -- ----------------------------------------------------------
+  public static flujoMaximo: Pabellon * map Tipos`NodoId to nat ==> nat
+  flujoMaximo(p, ocup) ==
+  (
+    dcl res   : map (int * int) to int := {|->};
+    dcl total : nat := 0;
+    dcl sigue : bool := true;
+    -- arcos: tramos habilitados con su capacidad A.130
+    for all t in set rng p.getTramos() do
+      if t.estado = <HABILITADO>
+      then res := res ++ {mk_(t.origen, t.destino) |->
+                            valor(res, mk_(t.origen, t.destino)) + Tipos`capacidad(t)};
+    -- fuente → aulas (su ocupación); salidas → sumidero (sin límite)
+    for all a in set dom ocup do
+      res := res ++ {mk_(FUENTE, a) |-> ocup(a)};
+    for all s in set p.getSalidas() do
+      res := res ++ {mk_(s, SUMIDERO) |-> sumaOcup(dom ocup, ocup)};
+    -- caminos de aumento por BFS (el más corto en arcos)
+    while sigue do
+    (
+      dcl padre : map int to int := {FUENTE |-> FUENTE};
+      dcl cola  : seq of int := [FUENTE];
+      while cola <> [] and SUMIDERO not in set dom padre do
+      (
+        dcl u : int := hd cola;
+        cola := tl cola;
+        for all v in set vecinos(res, u) do
+          if v not in set dom padre
+          then ( padre := padre ++ {v |-> u}; cola := cola ^ [v] )
+      );
+      if SUMIDERO not in set dom padre
+      then sigue := false
+      else
+      (
+        -- cuello de botella del camino
+        dcl cb : nat := res(mk_(padre(SUMIDERO), SUMIDERO));
+        dcl w  : int := SUMIDERO;
+        while w <> FUENTE do
+        (
+          if res(mk_(padre(w), w)) < cb then cb := res(mk_(padre(w), w));
+          w := padre(w)
+        );
+        -- aumentar: restar en el sentido del camino, sumar al revés
+        w := SUMIDERO;
+        while w <> FUENTE do
+        (
+          dcl u : int := padre(w);
+          res := res ++ {mk_(u, w) |-> res(mk_(u, w)) - cb,
+                         mk_(w, u) |-> valor(res, mk_(w, u)) + cb};
+          w := u
+        );
+        total := total + cb
+      )
+    );
+    return total
+  )
+  pre dom ocup subset p.getAulas()
+  post RESULT <= sumaOcup(dom ocup, ocup);
 
   -- IMPLEMENTACIÓN por fuerza bruta de `optima`, restringida a
   -- caminos simples (suficiente, ver cabecera). La postcondición

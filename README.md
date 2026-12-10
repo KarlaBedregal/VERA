@@ -43,6 +43,8 @@ El sistema usa **Dijkstra por defecto**: `asignarTodas` y `reasignarRuta` invoca
 
 **¿Es óptima la asignación?** La clase `Optimalidad` especifica el óptimo (máximo de personas con ruta, sin exceder capacidades) y lo calcula por fuerza bruta en pabellones pequeños. En el pabellón generado CCRP lo alcanza (T17, TC7), pero **no siempre**: T18 muestra un contraejemplo donde CCRP lleva 100 personas y el óptimo 200. Detalle en [§3.6](docs/FUNCIONAMIENTO.md).
 
+**Flujo máximo y grupos.** `flujoMaximo` (Edmonds-Karp) da una cota superior para cualquier pabellón: CCRP ≤ óptimo ≤ flujo. `asignarPorGrupos` divide un aula que no cabe entera: con 120 personas por aula salen **390 en vez de 240** (+62 %) y se alcanza el flujo máximo. Mide la ganancia; el sistema sigue moviendo aulas enteras. Detalle en [§3.7](docs/FUNCIONAMIENTO.md).
+
 ---
 
 ## 4. Invariantes de seguridad (I1–I5)
@@ -127,7 +129,7 @@ Al ser independiente de los datos, sustituir las mediciones de referencia por la
 
 1. El repositorio incluye el archivo **`.project`** de Overture. Importarlo con *File → Import → Existing Projects into Workspace* (o abrir la carpeta con la extensión **VDM VSCode**).
 2. Verificar que `model/*.vdmpp` compila sin errores (el proyecto se compila con el *builder* de Overture VDM++).
-3. Correr los **tests T1–T18** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
+3. Correr los **tests T1–T20** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
 
 **Verificación por línea de comandos** (Git Bash; usa el VDMJ que trae la extensión VDM VSCode):
 
@@ -183,15 +185,15 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 | Modelo VDM++ (6 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
 | Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra (por tiempo de caminata) activo por defecto. |
 | Tiempo de evacuación (SFPE) | Estimado por aula y total; referencia 180 s. Pabellón de referencia ≈ 225 s. |
-| Tests T1–T18 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
-| Obligaciones de prueba (POG) | 354 generadas por VDMJ para el modelo (507 contando los tests). Respaldadas por pruebas; no se descargaron con un demostrador. |
-| Trazas TC1–TC7 | **Pasan** los **645 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final; TC7: 168, CCRP factible y nunca por encima del óptimo). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
+| Tests T1–T20 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
+| Obligaciones de prueba (POG) | 934 generadas por VDMJ para el modelo (195 de contenido + 739 marcadas *Unchecked in VDM++*; 1114 contando los tests). Respaldadas por pruebas; no se descargaron con un demostrador. |
+| Trazas TC1–TC7 | **Pasan** los **645 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final; TC7: 168, CCRP ≤ óptimo ≤ flujo máximo y grupos factibles). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
 | Model checking UPPAAL (P1–P14 + tiempo + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
 | Diagramas UML | Fuentes `.puml` alineadas con el código (visibilidades, Dijkstra, `FINALIZADO_PARCIAL`). |
 | Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
-| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T18 sin error. |
+| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T20 sin error. |
 
-> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T18 y las trazas TC1–TC7 (645 casos) se ejecutan correctamente; las propiedades P1–P14 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
+> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T20 y las trazas TC1–TC7 (645 casos) se ejecutan correctamente; las propiedades P1–P14 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
@@ -207,10 +209,10 @@ VERA/
 │   ├── PabellonUNSA.vdmpp      # Instancia de referencia (3 pisos, 4 aulas/piso)
 │   ├── GeneradorPabellon.vdmpp # Generador de pabellones de N pisos (escalabilidad)
 │   ├── Planificador.vdmpp      # BFS + Dijkstra (RF04) + asignación estilo CCRP
-│   ├── Optimalidad.vdmpp       # Óptimo: especificación implícita + fuerza bruta
+│   ├── Optimalidad.vdmpp       # Óptimo (implícito + fuerza bruta) y flujo máximo
 │   └── SistemaEvacuacion.vdmpp # Ciclo de vida e invariantes de seguridad I1–I5
 ├── tests/
-│   ├── Test.vdmpp              # Escenarios T1–T18
+│   ├── Test.vdmpp              # Escenarios T1–T20
 │   └── Traces.vdmpp            # Pruebas combinatorias TC1–TC7 (645 casos)
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
 │   ├── VERA.xml                # Modelo principal, autómatas temporizados (P1–P14)

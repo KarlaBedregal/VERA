@@ -75,6 +75,7 @@ class Planificador {
   +buscarRuta(origen, personas) : [Ruta]
   +buscarRutaDijkstra(origen, personas) : [Ruta]
   +asignarTodas(ocupacion) : map NodoId to [Ruta]
+  +asignarPorGrupos(ocupacion) : map NodoId to seq of (Ruta * nat1)
   +reasignarRuta(aula, ruta, personas) : [Ruta]
   +liberarCapacidad(ruta, personas)
   -reservarCapacidad(ruta, personas)
@@ -128,10 +129,13 @@ class Optimalidad {
   + caminos(n, vis, tramos, salidas) : set of Ruta
   + esFactible(asig, ocup, tramos, salidas) : bool
   + personasConRuta(asig, ocup) : nat
+  + esFactibleGrupos(grupos, ocup, tramos, salidas) : bool
+  + totalGrupos(grupos) : nat
   + optima(ocup, tramos, salidas) : Asignacion  «implícita»
   .. operaciones ..
   + {static} optimoFuerzaBruta(p, ocup) : Asignacion
   + {static} brecha(p, ocup, asig) : nat
+  + {static} flujoMaximo(p, ocup) : nat  «Edmonds-Karp»
 }
 
 Planificador "1" o--> "1" Pabellon
