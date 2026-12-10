@@ -1,6 +1,6 @@
 -- ============================================================
 -- Test.vdmpp
--- Escenarios de prueba T1–T16 del sistema VERA.
+-- Escenarios de prueba T1–T18 del sistema VERA.
 --
 -- Marco metodológico: NIST TN 1822 (Ronchi et al., 2013)
 -- Componentes verificados:
@@ -11,6 +11,7 @@
 --   · Escalabilidad         → T8
 --   · Distancia real (RF04) → T10  (Dijkstra por tiempo de caminata vs BFS por tramos)
 --   · Tiempo (SFPE)         → T14, T15, T16
+--   · Optimalidad           → T17, T18 (CCRP vs óptimo por fuerza bruta)
 --
 -- Cómo ejecutar en Overture:
 --   Seleccionar clase Test → Run as VDM Launch Configuration
@@ -784,6 +785,85 @@ operations
     asegurar(se.getEstadoAula(1) = <EN_TRANSITO>);   -- cabe (capacidad 200)...
     asegurar(not se.verificarTiempoMax());           -- ...pero tarda demasiado
     asegurar(se.getAulasFueraDeTiempo() = {1})
+  );
+
+-- ============================================================
+-- T17: CCRP alcanza el ÓPTIMO en el pabellón generado de 2 pisos
+-- ============================================================
+--  Escenario: GeneradorPabellon(2) (4 aulas, 1 escalera de cap 150,
+--             2 salidas) con 30, 80 y 120 personas por aula.
+--  Esperado : la asignación voraz (CCRP) es factible y lleva a
+--             tantas personas como el óptimo por fuerza bruta
+--             (120, 240 y 240: con 80 o más solo un aula del piso 1
+--             cabe en la escalera, y eso es inevitable).
+  public T17_ccrpAlcanzaOptimo: () ==> ()
+  T17_ccrpAlcanzaOptimo() ==
+    for n in [30, 80, 120] do
+    (
+      dcl g  : GeneradorPabellon := new GeneradorPabellon();
+      dcl pb : Pabellon := g.generar(2);
+      dcl pl : Planificador;
+      dcl se : SistemaEvacuacion;
+      dcl ocup : map Tipos`NodoId to nat := {a |-> n | a in set pb.getAulas()};
+      dcl opt : Optimalidad`Asignacion;
+      pl := new Planificador(pb);
+      se := new SistemaEvacuacion(pb, pl, ocup);
+      se.activarAlerta();
+      se.asignarRutas();
+      opt := Optimalidad`optimoFuerzaBruta(pb, ocup);
+      asegurar(Optimalidad`esFactible(se.getTodasAsignaciones(), ocup,
+                                      pb.getTramos(), pb.getSalidas()));
+      asegurar(Optimalidad`brecha(pb, ocup, se.getTodasAsignaciones()) = 0);
+      asegurar(Optimalidad`personasConRuta(opt, ocup) = if n = 30 then 120 else 240)
+    );
+
+-- ============================================================
+-- T18: CCRP NO es óptimo en general — contraejemplo
+-- ============================================================
+--  Escenario (100 personas por aula):
+--    Aula 1 (piso 1) --5 m--> P3 --puerta X (0.50 m, cap 100)--> Salida 9
+--                    --30 m-> P4 --puerta Y (0.50 m, cap 100)--> Salida 9
+--    Aula 2 (piso 0) --5 m--> P3   (su ÚNICA salida es la puerta X)
+--  CCRP atiende primero el piso más alto: el aula 1 toma su ruta
+--  más RÁPIDA (por X) y la llena; el aula 2 queda SIN_RUTA.
+--  Óptimo: aula 1 por Y, aula 2 por X → las 200 personas salen.
+--  Esperado : CCRP = 100 personas, óptimo = 200, brecha = 100.
+--  Es un HALLAZGO (limitación de la heurística voraz), no un error:
+--  la asignación de CCRP sigue siendo factible y segura (I1–I4).
+  public T18_ccrpNoEsOptimo: () ==> ()
+  T18_ccrpNoEsOptimo() ==
+  (
+    dcl pb : Pabellon := new Pabellon();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    dcl ocup : map Tipos`NodoId to nat := {1 |-> 100, 2 |-> 100};
+    dcl opt : Optimalidad`Asignacion;
+    pb.agregarNodo(mk_Tipos`Nodo(9, <SALIDA>, 0));
+    pb.agregarNodo(mk_Tipos`Nodo(1, <AULA>, 1));
+    pb.agregarNodo(mk_Tipos`Nodo(2, <AULA>, 0));
+    pb.agregarNodo(mk_Tipos`Nodo(3, <PASO>, 0));
+    pb.agregarNodo(mk_Tipos`Nodo(4, <PASO>, 0));
+    pb.agregarTramo(mk_Tipos`Tramo(1, 1, 3, <PASILLO>, 2.40,  5.0, <HABILITADO>));
+    pb.agregarTramo(mk_Tipos`Tramo(2, 1, 4, <PASILLO>, 2.40, 30.0, <HABILITADO>));
+    pb.agregarTramo(mk_Tipos`Tramo(3, 2, 3, <PASILLO>, 2.40,  5.0, <HABILITADO>));
+    pb.agregarTramo(mk_Tipos`Tramo(4, 3, 9, <PUERTA>,  0.50,  2.0, <HABILITADO>));
+    pb.agregarTramo(mk_Tipos`Tramo(5, 4, 9, <PUERTA>,  0.50,  2.0, <HABILITADO>));
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, ocup);
+    se.activarAlerta();
+    se.asignarRutas();
+    opt := Optimalidad`optimoFuerzaBruta(pb, ocup);
+
+    -- CCRP: aula 1 por la puerta X (ruta rápida), aula 2 sin ruta
+    asegurar(se.getAsignacion(1) = [1, 3, 9]);
+    asegurar(se.getEstadoAula(2) = <SIN_RUTA>);
+    asegurar(Optimalidad`personasConRuta(se.getTodasAsignaciones(), ocup) = 100);
+    -- Sigue siendo segura
+    asegurar(se.verificarI1() and se.verificarI2() and
+             se.verificarI3() and se.verificarI4());
+    -- Óptimo: aula 1 por Y, aula 2 por X
+    asegurar(opt = {1 |-> [1, 4, 9], 2 |-> [2, 3, 9]});
+    asegurar(Optimalidad`brecha(pb, ocup, se.getTodasAsignaciones()) = 100)
   );
 
 end Test

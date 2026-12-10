@@ -1,0 +1,165 @@
+-- ============================================================
+-- Optimalidad.vdmpp
+-- ¿Es ÓPTIMA la asignación de rutas de VERA?
+--
+-- La asignación de VERA (Planificador`asignarTodas, estilo CCRP)
+-- es VORAZ: atiende las aulas por prioridad (piso más alto, luego
+-- mayor ocupación) y a cada una le da su ruta más rápida, sin mirar
+-- a las que vienen después. Esta clase define el ÓPTIMO y permite
+-- medir cuánto se aleja de él la asignación voraz.
+--
+-- Criterio de óptimo (decisión D3): MÁXIMO número de personas
+-- con ruta. (Desempate por tiempo: trabajo futuro.)
+--
+--   · `optima`            : especificación IMPLÍCITA (qué es el
+--                           óptimo; no ejecutable).
+--   · `optimoFuerzaBruta` : implementación EXPLÍCITA, prueba todas
+--                           las combinaciones de caminos simples.
+--                           Solo para pabellones pequeños (crece
+--                           exponencialmente con el número de aulas).
+--
+-- Por qué bastan los caminos SIMPLES (sin repetir nodos): si una
+-- asignación factible usa una ruta con un ciclo, quitando el ciclo
+-- la ruta sigue llegando a la salida, usa un subconjunto de los
+-- tramos (no aumenta ninguna carga) y lleva a la misma gente. Así
+-- que siempre existe un óptimo formado solo por caminos simples.
+--
+-- Alcance: asignación INICIAL o tras bloqueos, ANTES de evacuar
+-- (no considera la carga ya consumida por aulas evacuadas).
+--
+-- Responsable: C5   Revisor: C3
+-- VERA · UNSA 2026-B
+-- ============================================================
+class Optimalidad
+
+types
+
+  -- Asignación: aula → ruta (nil = sin ruta)
+  public Asignacion = map Tipos`NodoId to [Tipos`Ruta];
+
+functions
+
+  -- Caminos SIMPLES de `n` a alguna salida por tramos HABILITADOS,
+  -- sin pasar por nodos de `vis`.
+  public caminos: Tipos`NodoId * set of Tipos`NodoId *
+                  map Tipos`TramoId to Tipos`Tramo * set of Tipos`NodoId
+                  -> set of Tipos`Ruta
+  caminos(n, vis, tm, sal) ==
+    if n in set sal then {[n]}
+    else dunion { { [n] ^ c | c in set caminos(t.destino, vis union {n}, tm, sal) }
+                  | t in set rng tm &
+                      t.origen = n and t.estado = <HABILITADO> and
+                      t.destino not in set vis union {n} };
+
+  -- La ruta pasa por el tramo t (en su sentido)
+  public usaTramo: Tipos`Ruta * Tipos`Tramo -> bool
+  usaTramo(r, t) ==
+    exists i in set {1, ..., len r - 1} &
+      r(i) = t.origen and r(i+1) = t.destino;
+
+  -- La ruta es un camino del grafo por tramos habilitados que
+  -- termina en una salida
+  public esCamino: Tipos`Ruta * map Tipos`TramoId to Tipos`Tramo *
+                   set of Tipos`NodoId -> bool
+  esCamino(r, tm, sal) ==
+    r(len r) in set sal and
+    forall i in set {1, ..., len r - 1} &
+      exists t in set rng tm &
+        t.origen = r(i) and t.destino = r(i+1) and t.estado = <HABILITADO>;
+
+  -- Suma de ocupantes de un conjunto de aulas
+  public sumaOcup: set of Tipos`NodoId * map Tipos`NodoId to nat -> nat
+  sumaOcup(s, ocup) ==
+    if s = {} then 0
+    else let a in set s in ocup(a) + sumaOcup(s \ {a}, ocup)
+  pre s subset dom ocup
+  measure card s;
+
+  -- Personas que tienen ruta en una asignación
+  public personasConRuta: Asignacion * map Tipos`NodoId to nat -> nat
+  personasConRuta(asig, ocup) ==
+    sumaOcup({a | a in set dom asig & asig(a) <> nil}, ocup)
+  pre dom asig subset dom ocup;
+
+  -- FACTIBLE: cada ruta sale de su aula, es un camino habilitado a
+  -- una salida, y ningún tramo recibe más personas que su
+  -- capacidad A.130 (total servido).
+  public esFactible: Asignacion * map Tipos`NodoId to nat *
+                     map Tipos`TramoId to Tipos`Tramo * set of Tipos`NodoId
+                     -> bool
+  esFactible(asig, ocup, tm, sal) ==
+    (forall a in set dom asig &
+       asig(a) <> nil => asig(a)(1) = a and esCamino(asig(a), tm, sal))
+    and
+    (forall tid in set dom tm &
+       sumaOcup({a | a in set dom asig &
+                       asig(a) <> nil and usaTramo(asig(a), tm(tid))}, ocup)
+         <= Tipos`capacidad(tm(tid)))
+  pre dom asig subset dom ocup;
+
+  -- ESPECIFICACIÓN IMPLÍCITA DEL ÓPTIMO (no ejecutable):
+  -- una asignación factible de las aulas con gente tal que NO
+  -- EXISTE otra factible con más personas con ruta.
+  public optima: map Tipos`NodoId to nat *
+                 map Tipos`TramoId to Tipos`Tramo * set of Tipos`NodoId
+                 -> Asignacion
+  optima(ocup, tm, sal) ==
+    is not yet specified
+  post dom RESULT = {a | a in set dom ocup & ocup(a) > 0} and
+       esFactible(RESULT, ocup, tm, sal) and
+       not exists r2 : Asignacion &
+         dom r2 = dom RESULT and
+         esFactible(r2, ocup, tm, sal) and
+         personasConRuta(r2, ocup) > personasConRuta(RESULT, ocup);
+
+  -- Todas las asignaciones posibles: cada aula toma uno de sus
+  -- caminos simples o nil.
+  public candidatas: set of Tipos`NodoId *
+                     map Tipos`NodoId to set of [Tipos`Ruta]
+                     -> set of Asignacion
+  candidatas(aulas, opciones) ==
+    if aulas = {} then { {|->} }
+    else let a in set aulas in
+      { m munion {a |-> r} |
+          m in set candidatas(aulas \ {a}, opciones),
+          r in set opciones(a) }
+  pre aulas subset dom opciones
+  measure card aulas;
+
+operations
+
+  -- IMPLEMENTACIÓN por fuerza bruta de `optima`, restringida a
+  -- caminos simples (suficiente, ver cabecera). La postcondición
+  -- es la de `optima` sobre el conjunto finito de candidatas.
+  public static optimoFuerzaBruta: Pabellon * map Tipos`NodoId to nat ==> Asignacion
+  optimoFuerzaBruta(p, ocup) ==
+  (
+    dcl tm   : map Tipos`TramoId to Tipos`Tramo := p.getTramos();
+    dcl sal  : set of Tipos`NodoId := p.getSalidas();
+    dcl con  : set of Tipos`NodoId := {a | a in set dom ocup & ocup(a) > 0};
+    dcl opc  : map Tipos`NodoId to set of [Tipos`Ruta] :=
+                 {a |-> caminos(a, {}, tm, sal) union {nil} | a in set con};
+    dcl fact : set of Asignacion :=
+                 {r | r in set candidatas(con, opc) & esFactible(r, ocup, tm, sal)};
+    -- {a |-> nil} siempre es factible: `fact` nunca es vacío
+    return let r in set fact be st
+             not exists r2 in set fact &
+               personasConRuta(r2, ocup) > personasConRuta(r, ocup)
+           in r
+  )
+  pre dom ocup subset p.getAulas()
+  post esFactible(RESULT, ocup, p.getTramos(), p.getSalidas());
+
+  -- Brecha (personas) entre el óptimo y una asignación dada.
+  -- 0 = la asignación es óptima.
+  public static brecha: Pabellon * map Tipos`NodoId to nat * Asignacion ==> nat
+  brecha(p, ocup, asig) ==
+  (
+    dcl opt : Asignacion := optimoFuerzaBruta(p, ocup);
+    dcl po  : nat := personasConRuta(opt, ocup);
+    dcl pa  : nat := personasConRuta(asig, ocup);
+    return if po >= pa then po - pa else 0
+  )
+  pre dom asig subset dom ocup;
+
+end Optimalidad

@@ -12,7 +12,7 @@
 --   GeneradorPabellon.generar(2): 2 pisos, 2 aulas/piso,
 --   1 escalera, 2 salidas, 8 tramos.
 --
--- Trazas definidas (≈ 477 casos en total):
+-- Trazas definidas (≈ 645 casos en total):
 --   TC1: FlujoNominal    — activar → asignar → confirmar planta baja   (1)
 --   TC2: BloqueoEscalera — bloquear la escalera tras asignar           (1)
 --   TC3: BloqueoSalida   — bloquear una de las dos salidas             (2)
@@ -24,6 +24,9 @@
 --                          tras evacuar a todos los que tienen ruta, el
 --                          sistema SIEMPRE llega a FINALIZADO o
 --                          FINALIZADO_PARCIAL (equivale a P4 de UPPAAL)
+--   TC7: Optimalidad     — 3 aforos × 1–2 bloqueos (3 × (7 + 49) = 168):
+--                          la asignación de CCRP siempre es factible y
+--                          nunca supera al óptimo por fuerza bruta
 --
 -- Cómo ejecutar (VS Code / Overture): panel "Combinatorial Testing"
 -- → clase Traces → ejecutar todas. Por consola (VDMJ):
@@ -90,6 +93,35 @@ operations
             se.verificarCargaConsistente() and
             se.tiempoEstimadoTotal() >= 0)
     then error;
+
+-- Compara la asignación actual (CCRP) con el ÓPTIMO por fuerza
+-- bruta: falla si la de CCRP no es factible o si (absurdo) lleva a
+-- más personas que el óptimo. Una brecha > 0 NO falla: es la
+-- limitación conocida de la heurística voraz (ver T18 en Test).
+  public compararConOptimo: () ==> ()
+  compararConOptimo() ==
+  (
+    dcl ocup : map Tipos`NodoId to nat :=
+      {a |-> se.getOcupacion(a) | a in set pb.getAulas()};
+    dcl asig : Optimalidad`Asignacion := se.getTodasAsignaciones();
+    dcl opt  : Optimalidad`Asignacion := Optimalidad`optimoFuerzaBruta(pb, ocup);
+    if not (Optimalidad`esFactible(asig, ocup, pb.getTramos(), pb.getSalidas()) and
+            Optimalidad`personasConRuta(asig, ocup) <=
+            Optimalidad`personasConRuta(opt, ocup))
+    then error;
+    comprobar()
+  );
+
+-- Reinicia el escenario con `n` personas por aula (pabellón nuevo,
+-- sin bloqueos): permite aforos en los que la capacidad sí limita.
+  public prepararAforo: nat ==> ()
+  prepararAforo(n) ==
+  (
+    dcl gen : GeneradorPabellon := new GeneradorPabellon();
+    pb := gen.generar(2);
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, {a |-> n | a in set pb.getAulas()})
+  );
 
 -- ============================================================
 -- OPERACIONES AUXILIARES PARA LAS TRAZAS
@@ -249,5 +281,20 @@ traces
     evacuarTodo();
     finalizarSiPosible();
     comprobarCierre();
+
+  -- ──────────────────────────────────────────────────────────
+  -- TC7: Optimalidad — 168 casos
+  -- Con 30, 80 y 120 personas por aula (la escalera de cap 150
+  -- solo limita desde 80) y 1 o 2 bloqueos de tramos de aula,
+  -- pasillo, escalera o salida (99999 no existe = "sin bloqueo"),
+  -- la asignación de CCRP debe ser factible y no superar al óptimo.
+  -- ──────────────────────────────────────────────────────────
+  TC7_Optimalidad:
+    let n in set {30, 80, 120} in prepararAforo(n);
+    se.activarAlerta();
+    se.asignarRutas();
+    ( let tid in set {10001, 10011, 20010, 30010, 40001, 40002, 99999} in
+        bloquearSiPosible(tid) ){1,2};
+    compararConOptimo();
 
 end Traces

@@ -123,6 +123,17 @@ class GeneradorPabellon {
 }
 
 PabellonUNSA --|> Pabellon
+class Optimalidad {
+  .. funciones ..
+  + caminos(n, vis, tramos, salidas) : set of Ruta
+  + esFactible(asig, ocup, tramos, salidas) : bool
+  + personasConRuta(asig, ocup) : nat
+  + optima(ocup, tramos, salidas) : Asignacion  «implícita»
+  .. operaciones ..
+  + {static} optimoFuerzaBruta(p, ocup) : Asignacion
+  + {static} brecha(p, ocup, asig) : nat
+}
+
 Planificador "1" o--> "1" Pabellon
 SistemaEvacuacion "1" o--> "1" Pabellon
 SistemaEvacuacion "1" o--> "1" Planificador
@@ -130,5 +141,7 @@ GeneradorPabellon ..> Pabellon : «crea»
 Pabellon ..> Tipos : «usa»
 Planificador ..> Tipos : «usa»
 SistemaEvacuacion ..> Tipos : «usa»
+Optimalidad ..> Pabellon : «usa»
+Optimalidad ..> Tipos : «usa»
 
 @enduml

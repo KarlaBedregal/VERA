@@ -18,9 +18,9 @@ el diseño del sistema.
 > | Comprobación | Herramienta | Resultado |
 > |---|---|---|
 > | Sintaxis y tipos | VDMJ 4.7.0 (motor de Overture) | 0 errores |
-> | Escenarios T1–T16 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
-> | Trazas combinatorias TC1–TC6 | VDMJ (Combinatorial Testing) | 477/477 casos |
-> | Obligaciones de prueba | VDMJ `pog` | 313 generadas para el modelo |
+> | Escenarios T1–T18 | VDMJ | Pasan; T9 es rechazado por precondición, como se espera |
+> | Trazas combinatorias TC1–TC7 | VDMJ (Combinatorial Testing) | 645/645 casos |
+> | Obligaciones de prueba | VDMJ `pog` | 354 generadas para el modelo |
 > | Propiedades P1–P14 | UPPAAL 5.0.0 (`verifyta`) | P1–P12 se cumplen; peor tiempo 363 s, mejor 141 s; experimento de error con contraejemplo |
 >
 > **Pendiente:** cargar las **medidas reales** del pabellón (hoy hay largos de
@@ -185,12 +185,13 @@ tramos bloqueados o visitados:
 1. **Piso más alto primero** (la evacuación fluye de arriba hacia abajo).
 2. A igual piso, **mayor ocupación primero**.
 
-Para cada aula en ese orden: busca con Dijkstra la ruta más corta en metros con
+Para cada aula en ese orden: busca con Dijkstra la ruta más rápida con
 capacidad suficiente; si la encuentra, la asigna y **reserva la capacidad**
 (`reservarCapacidad`) en cada tramo de la ruta, de modo que las aulas siguientes
 ya "ven" menos capacidad disponible; si no la encuentra, asigna `nil` y el aula
 quedará `SIN_RUTA`. Esto implementa el enfoque CCRP (*Capacity Constrained Routing
-for evacuation Planning*, Lu, George & Shekhar, SSTD 2005).
+for evacuation Planning*, Lu, George & Shekhar, SSTD 2005). Es una heurística:
+no garantiza el reparto óptimo (ver §3.6).
 
 ### 3.5. Tiempo de evacuación — modelo hidráulico (SFPE)
 
@@ -233,6 +234,35 @@ tiempo de reacción. Sin simulacro propio, esa comparación reemplaza a la
 "evacuación patrón" de la A.130 (art. 25).
 
 ---
+
+### 3.6. ¿Es óptima la asignación? — clase `Optimalidad`
+
+CCRP es **voraz**: atiende las aulas por prioridad y a cada una le da su ruta más
+rápida, sin mirar a las que vienen después. Para saber cuánto se aleja del mejor
+reparto posible, `Optimalidad` define el óptimo de dos formas:
+
+- **Especificación implícita** (`optima`, no ejecutable): una asignación
+  **factible** (cada ruta es un camino habilitado a una salida y ningún tramo
+  recibe más personas que su capacidad A.130) tal que **no existe** otra factible
+  con **más personas con ruta**. Dice *qué* es el óptimo, no *cómo* calcularlo.
+- **Implementación por fuerza bruta** (`optimoFuerzaBruta`): prueba todas las
+  combinaciones de caminos simples (o `nil`) de cada aula y se queda con la mejor.
+  Bastan los caminos simples: quitar un ciclo de una ruta no aumenta ninguna carga.
+  Crece exponencialmente, así que solo sirve para pabellones pequeños.
+
+| Prueba | Resultado |
+|---|---|
+| **T17**: pabellón generado de 2 pisos, 30/80/120 personas por aula | CCRP = óptimo (brecha 0) |
+| **T18**: contraejemplo de 2 aulas y 2 puertas de 0.50 m | CCRP = 100 personas, **óptimo = 200** |
+| **TC7**: 3 aforos × 1–2 bloqueos (168 casos) | CCRP siempre factible y nunca por encima del óptimo |
+
+**Hallazgo (T18).** El aula del piso alto toma la puerta más cercana y la llena,
+aunque tenía otra; el aula de abajo, que solo tenía esa puerta, queda `SIN_RUTA`.
+El óptimo manda al aula de arriba por la puerta lejana y salen todos. CCRP **no es
+óptimo en general**, aunque su asignación siempre es **segura** (I1–I4). En el
+pabellón de referencia no pasa porque todas las aulas de un piso comparten las
+mismas escaleras. El criterio de óptimo es "máximo de personas con ruta"; el
+desempate por tiempo queda como trabajo futuro.
 
 ## 4. Qué pasa ante un bloqueo
 
@@ -283,7 +313,7 @@ automáticamente tras cada cambio de estado, no solo cuando un test los llama.
 La validación tiene dos frentes complementarios: **pruebas basadas en escenarios**
 (VDM++/Overture) y **model checking exhaustivo** (UPPAAL).
 
-### 6.1. Escenarios de prueba T1–T16 (clase `Test`)
+### 6.1. Escenarios de prueba T1–T18 (clase `Test`)
 
 Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 
@@ -305,15 +335,17 @@ Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 | **T14** Tiempo a mano | Pabellón lineal (puerta 1.00 m + pasillo 12 m), 60 personas: el tiempo del modelo coincide con el cálculo a mano, 20.0 s de caminata + 65.9 s de cola = **85.9 s**. |
 | **T15** Gente y ancho | Duplicar la gente agrega exactamente 60/0.91 s de cola; con una puerta de 2.00 m la misma gente sale más rápido. |
 | **T16** Tiempo máximo | 60 personas cumplen `T_MAX`; 200 personas por una puerta de 1.00 m **caben** (capacidad 200) pero tardan ≈ 240 s: `verificarTiempoMax` es falso y el aula se reporta. |
+| **T17** CCRP alcanza el óptimo | Pabellón generado de 2 pisos con 30, 80 y 120 personas por aula: la asignación de CCRP es factible y lleva tantas personas como el óptimo por fuerza bruta (brecha 0). |
+| **T18** CCRP no es óptimo | Contraejemplo (§3.6): CCRP lleva 100 personas, el óptimo 200. La asignación de CCRP sigue cumpliendo I1–I4. **Es un hallazgo, no un error.** |
 
 Cómo ejecutar (resumen): en Overture, seleccionar la clase `Test`, lanzar como
 *VDM Launch Configuration* y llamar cada operación `T1_…()`. El resultado esperado
 es **sin error** en todos, salvo `T9_forzarViolacion()`, que debe fallar por
 precondición.
 
-### 6.2. Trazas combinatorias TC1–TC6 (clase `Traces`)
+### 6.2. Trazas combinatorias TC1–TC7 (clase `Traces`)
 
-Generan automáticamente **477 secuencias** de acciones (bloquear tramos, confirmar
+Generan automáticamente **645 secuencias** de acciones (bloquear tramos, confirmar
 aulas, cerrar) en todos los órdenes posibles, incluidos los "raros" que nadie
 escribiría a mano. Tras **cada paso** se comprueban I1–I5 y la **conservación de
 carga** (la carga de cada tramo es exactamente la suma de las aulas que lo usan).
@@ -323,6 +355,7 @@ carga** (la carga de cada tramo es exactamente la suma de las aulas que lo usan)
 | **TC1–TC4** | 6 | Flujo nominal y bloqueos puntuales de escalera y salidas. |
 | **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7, en cualquier orden. |
 | **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquier tramo: el sistema **siempre** llega a `FINALIZADO` o `FINALIZADO_PARCIAL`. |
+| **TC7** Optimalidad | 168 | 30/80/120 personas por aula y 1–2 bloqueos: la asignación de CCRP es factible y nunca supera al óptimo por fuerza bruta. |
 
 ### 6.3. Model checking en UPPAAL (propiedades P1–P14)
 
@@ -436,11 +469,14 @@ artículo):
    evacuación (no hay reasignación por desbloqueo).
 6. **Ruta asignada ≠ ruta óptima global.** La asignación es voraz por prioridad
    (estilo CCRP: piso alto, luego mayor ocupación). Puede dejar `SIN_RUTA` a un
-   aula que con otro reparto sí cabría; no se garantiza el óptimo.
+   aula que con otro reparto sí cabría: T18 lo demuestra con un contraejemplo
+   (100 frente a 200 personas). El óptimo está especificado (`Optimalidad`, §3.6) y
+   se calcula por fuerza bruta solo en pabellones pequeños; en el de referencia
+   CCRP lo alcanza (T17, TC7).
 7. **Datos.** Los largos de varios tramos y el ancho de las puertas son valores de
    referencia hasta tener las mediciones de campo. Los largos afectan a la ruta que
    elige Dijkstra y al tiempo; los anchos, a la capacidad y al tiempo de cola.
-8. **Obligaciones de prueba.** Las 313 obligaciones del POG (modelo) se generaron, pero no
+8. **Obligaciones de prueba.** Las 354 obligaciones del POG (modelo) se generaron, pero no
    se descargaron con un demostrador; su cumplimiento se respalda con pruebas, no
    con demostración.
 
