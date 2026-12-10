@@ -6,6 +6,7 @@
 //   · buscarRutaBFS        ↔ Planificador`buscarRuta
 //   · asignarTodas (CCRP)  ↔ Planificador`asignarTodas
 //   · verificar (I1–I5)    ↔ SistemaEvacuacion`verificarI1..I5
+//   · velocidad, flujoTramo, tiempoEstimadoRuta ↔ Tipos / Planificador (SFPE)
 // ============================================================
 (function (global) {
   "use strict";
@@ -18,6 +19,23 @@
     const cap = t.capacidad != null ? t.capacidad : capacidad(t);
     const c = carga || 0;
     return c >= cap ? 0 : cap - c;
+  }
+
+  // ---- Modelo hidráulico SFPE (Nelson y Mowrer) ↔ Tipos.vdmpp ----
+  const SFPE = {
+    K_HORIZONTAL: 1.40, K_ESCALERA: 1.08, A: 0.266, D_DISENO: 1.88,
+    FSM_HORIZONTAL: 1.3, FSM_ESCALERA: 1.01, CAPA_LIMITE: 0.15, T_MAX: 180,
+  };
+  const esEscalera = (tipo) => tipo === "ESCALERA";
+  // Velocidad a la densidad de diseño (m/s): 0.70 horizontal, 0.54 en escalera
+  function velocidad(tipo) {
+    return (esEscalera(tipo) ? SFPE.K_ESCALERA : SFPE.K_HORIZONTAL) * (1 - SFPE.A * SFPE.D_DISENO);
+  }
+  function tiempoCaminata(t) { return t.largo / velocidad(t.tipo); }
+  function anchoEfectivo(t) { return Math.max(0.10, t.ancho - 2 * SFPE.CAPA_LIMITE); }
+  // Flujo máximo del tramo (personas/s)
+  function flujoTramo(t) {
+    return (esEscalera(t.tipo) ? SFPE.FSM_ESCALERA : SFPE.FSM_HORIZONTAL) * anchoEfectivo(t);
   }
 
   class Pabellon {
@@ -54,7 +72,8 @@
     return ruta;
   }
 
-  // Dijkstra: ruta de MENOR DISTANCIA (largo) con capacidad residual suficiente.
+  // Dijkstra: ruta de MENOR TIEMPO DE CAMINATA (largo / velocidad) con capacidad
+  // residual suficiente (↔ Planificador`buscarRutaDijkstra).
   function buscarRutaDijkstra(pab, origen, personas, carga) {
     carga = carga || {};
     const dist = {}, prev = {}, visit = new Set();
@@ -73,7 +92,7 @@
         if (t.estado !== "HABILITADO") continue;
         if (capacidadResidual(t, carga[t.id] || 0) < personas) continue;
         if (visit.has(t.destino)) continue;
-        const nd = dist[u] + t.largo;
+        const nd = dist[u] + tiempoCaminata(t);
         if (!(t.destino in dist) || nd < dist[t.destino]) {
           dist[t.destino] = nd; prev[t.destino] = u;
         }
@@ -165,7 +184,7 @@
     return false;
   }
 
-  // Ruta de una persona YA en movimiento: Dijkstra por metros sobre tramos HABILITADOS
+  // Ruta de una persona YA en movimiento: Dijkstra por tiempo sobre tramos HABILITADOS
   // en ambos sentidos, sin límite de capacidad (ya está dentro del flujo).
   // Devuelve null si no hay ninguna salida alcanzable.
   function buscarRutaPersona(pab, origen) {
@@ -184,10 +203,31 @@
         if (t.estado !== "HABILITADO") continue;
         const v = t.origen === u ? t.destino : t.destino === u ? t.origen : null;
         if (v === null || visit.has(v)) continue;
-        const nd = dist[u] + t.largo;
+        const nd = dist[u] + tiempoCaminata(t);
         if (!(v in dist) || nd < dist[v]) { dist[v] = nd; prev[v] = u; }
       }
     }
+  }
+
+  // Tiempo estimado de una ruta (↔ Planificador`tiempoEstimadoRuta):
+  // caminata + cola, cola = máx. sobre los tramos de carga / flujo. Cota OPTIMISTA.
+  function tiempoEstimadoRuta(pab, ruta, carga) {
+    let cam = 0, cola = 0;
+    for (let i = 0; i < ruta.length - 1; i++) {
+      const t = pab.getTramoEntre(ruta[i], ruta[i + 1]);
+      if (!t) continue;
+      cam += tiempoCaminata(t);
+      cola = Math.max(cola, (carga[t.id] || 0) / flujoTramo(t));
+    }
+    return cam + cola;
+  }
+  // Máximo sobre las aulas con ruta (↔ SistemaEvacuacion`tiempoEstimadoTotal)
+  function tiempoEstimadoTotal(pab, asignacion, carga) {
+    let m = 0;
+    for (const a in asignacion) {
+      if (asignacion[a]) m = Math.max(m, tiempoEstimadoRuta(pab, asignacion[a], carga));
+    }
+    return m;
   }
 
   // Verifica I1–I5 (↔ SistemaEvacuacion`verificarI1..I5) para el panel formal.
@@ -249,6 +289,8 @@
     buscarRutaDijkstra, buscarRutaBFS, asignarTodas,
     largoRuta, reservar, rutaUsaTramo, verificar, reconstruir,
     caminoRestanteBloqueado, buscarRutaPersona, tramoEntreAmbos,
+    SFPE, velocidad, tiempoCaminata, anchoEfectivo, flujoTramo,
+    tiempoEstimadoRuta, tiempoEstimadoTotal,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.VERA = API;

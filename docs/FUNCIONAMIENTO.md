@@ -235,6 +235,15 @@ tiempo de reacción. Sin simulacro propio, esa comparación reemplaza a la
 
 ---
 
+**Comparación con la demo.** La demo (`demo/js/sim.js`) simula la evacuación
+**persona a persona** con las mismas constantes SFPE: la velocidad de cada persona
+depende de la densidad que tiene delante y cada puerta o escalera deja pasar como
+máximo su flujo `Fsm · (ancho − 0.30)`, así que las colas se forman solas. Sin
+tiempo de reacción, el pabellón de referencia se desaloja en **≈ 235–245 s de
+movimiento**, contra los **225 s** de la estimación hidráulica: la simulación queda
+apenas por encima, como corresponde a una cota optimista. Con sismo (8 s) y tiempo de
+reacción, el total desde la alerta ronda los 250–260 s.
+
 ### 3.6. ¿Es óptima la asignación? — clase `Optimalidad`
 
 CCRP es **voraz**: atiende las aulas por prioridad y a cada una le da su ruta más
@@ -494,8 +503,9 @@ artículo):
 2. **Aulas como bloques.** En el sistema cada aula se mueve como una unidad (todas
    sus personas siguen la misma ruta). §3.7 mide el costo: con 120 personas por aula,
    dividir en grupos evacuaría un 62 % más. `asignarPorGrupos` existe y está probada,
-   pero no está integrada al estado del sistema (I1–I5, UPPAAL, demo). No se modela
-   el movimiento individual; la demo anima personas solo como ilustración.
+   pero no está integrada al estado del sistema (I1–I5, UPPAAL, demo). El modelo
+   formal no representa el movimiento individual; la demo sí lo simula (ver §3.5),
+   pero esa simulación no forma parte de la verificación formal.
 3. **Tiempo estimado, no medido.** VDM++ estima el tiempo con el modelo hidráulico
    del SFPE (§3.5), que el propio Handbook califica de **optimista** (cota inferior);
    UPPAAL lo acota por arriba con intervalos (§6.3). No incluye el tiempo de reacción

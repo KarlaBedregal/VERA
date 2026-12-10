@@ -224,8 +224,10 @@ VERA/
 │   ├── pabellon-medidas.csv            # Dimensiones (longitudes de REFERENCIA)
 │   └── pabellon-medidas-PLANTILLA.xlsx # Plantilla para el levantamiento en campo
 ├── demo/                       # Demo visual interactiva (abrir demo/index.html, funciona sin internet)
-│   ├── js/modelo.js            # Ruteo e invariantes I1–I5 (réplica de la lógica VDM++)
-│   ├── js/sketch.js            # Animación p5.js, ciclo de vida y re-ruteo en vivo
+│   ├── js/modelo.js            # Ruteo CCRP, Dijkstra por tiempo, SFPE e invariantes I1–I5 (réplica de VDM++)
+│   ├── js/plano.js             # Plano arquitectónico en metros y recorridos de cada tramo
+│   ├── js/sim.js               # Simulación persona a persona (SFPE, colas, sismo, narración)
+│   ├── js/sketch.js            # Vista p5.js: plano, personas, corte, gráfico e interacción
 │   ├── js/datos.js             # Generado por gen_datos.py desde data/pabellon-medidas.csv
 │   └── lib/                    # p5.js 1.9.4 y SheetJS 0.18.5 locales (sin CDN)
 ├── docs/
