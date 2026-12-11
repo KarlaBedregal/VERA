@@ -1,0 +1,65 @@
+-- ============================================================
+-- PabellonSistemas.vdmpp
+-- GENERADO por tools/gen_pabellon.js desde data/pabellon-sistemas.xlsx — NO editar a mano.
+-- Para cambiar el pabellón: editar el Excel y volver a correr
+--   node tools/gen_pabellon.js
+--
+-- 3 pisos, 12 aulas, 1 escalera(s), 2 salida(s), 360 personas.
+-- Medidas: 17 medidas en campo, 19 supuestas (celda vacía → mínimo A.130 o el valor de otro elemento igual).
+-- Convención de IDs: la misma de PabellonUNSA.vdmpp.
+-- ============================================================
+class PabellonSistemas is subclass of Pabellon
+
+operations
+
+  public inicializar: () ==> ()
+  inicializar() ==
+  (
+    agregarNodo(mk_Tipos`Nodo(91, <SALIDA>, 0));   -- Salida principal
+    agregarNodo(mk_Tipos`Nodo(92, <SALIDA>, 0));   -- Salida secundaria
+    agregarNodo(mk_Tipos`Nodo(1, <AULA>, 0));   -- Aula 0-01
+    agregarNodo(mk_Tipos`Nodo(2, <AULA>, 0));   -- Aula 0-02
+    agregarNodo(mk_Tipos`Nodo(3, <AULA>, 0));   -- Aula 0-03
+    agregarNodo(mk_Tipos`Nodo(4, <AULA>, 0));   -- Aula 0-04
+    agregarNodo(mk_Tipos`Nodo(50, <PASO>, 0));   -- Vestíbulo
+    agregarNodo(mk_Tipos`Nodo(101, <AULA>, 1));   -- Aula 1-01
+    agregarNodo(mk_Tipos`Nodo(102, <AULA>, 1));   -- Aula 1-02
+    agregarNodo(mk_Tipos`Nodo(103, <AULA>, 1));   -- Aula 1-03
+    agregarNodo(mk_Tipos`Nodo(104, <AULA>, 1));   -- Aula 1-04
+    agregarNodo(mk_Tipos`Nodo(150, <PASO>, 1));   -- Pasillo P1
+    agregarNodo(mk_Tipos`Nodo(161, <DESCANSO>, 1));   -- Esc. Principal
+    agregarNodo(mk_Tipos`Nodo(201, <AULA>, 2));   -- Aula 2-01
+    agregarNodo(mk_Tipos`Nodo(202, <AULA>, 2));   -- Aula 2-02
+    agregarNodo(mk_Tipos`Nodo(203, <AULA>, 2));   -- Aula 2-03
+    agregarNodo(mk_Tipos`Nodo(204, <AULA>, 2));   -- Aula 2-04
+    agregarNodo(mk_Tipos`Nodo(250, <PASO>, 2));   -- Pasillo P2
+    agregarNodo(mk_Tipos`Nodo(261, <DESCANSO>, 2));   -- Esc. Principal
+    agregarTramo(mk_Tipos`Tramo(3001, 1, 50, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 0-01 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3002, 2, 50, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 0-02 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3003, 3, 50, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 0-03 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3004, 4, 50, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 0-04 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3101, 101, 150, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 1-01 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3102, 102, 150, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 1-02 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3103, 103, 150, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 1-03 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3104, 104, 150, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 1-04 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3201, 201, 250, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 2-01 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3202, 202, 250, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 2-02 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3203, 203, 250, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 2-03 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(3204, 204, 250, <PUERTA>, 1.00, 1.00, <HABILITADO>));   -- Aula 2-04 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(1161, 150, 161, <PASILLO>, 2.4, 15.5, <HABILITADO>));   -- Pasillo piso 1 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(2161, 161, 50, <ESCALERA>, 1.2, 10.00, <HABILITADO>));   -- Escalera principal [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(1261, 250, 261, <PASILLO>, 2.4, 15.5, <HABILITADO>));   -- Pasillo piso 2 [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(2261, 261, 161, <ESCALERA>, 1.2, 10.00, <HABILITADO>));   -- Escalera principal [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(4091, 50, 91, <PUERTA>, 1.00, 10.00, <HABILITADO>));   -- Salida principal [ancho supuesto, largo medido]
+    agregarTramo(mk_Tipos`Tramo(4092, 50, 92, <PUERTA>, 1.00, 10.00, <HABILITADO>))   -- Salida secundaria [ancho supuesto, largo supuesto]
+  )
+  post card dom nodos = 19 and
+       card dom tramos = 18 and
+       card Tipos`salidasDe(nodos) = 2;
+
+  -- Ocupación de cada aula según el Excel (vacío → 30).
+  public ocupacionEstandar: () ==> map Tipos`NodoId to nat
+  ocupacionEstandar() ==
+    return {1 |-> 30, 2 |-> 30, 3 |-> 30, 4 |-> 30, 101 |-> 30, 102 |-> 30, 103 |-> 30, 104 |-> 30, 201 |-> 30, 202 |-> 30, 203 |-> 30, 204 |-> 30};
+
+end PabellonSistemas

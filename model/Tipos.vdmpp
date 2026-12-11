@@ -73,6 +73,11 @@ values
   -- es el valor usado en la práctica peruana (p. ej. OSITRAN 033-2020).
   public T_MAX : real = 180.0;
 
+  -- Recorrido HORIZONTAL máximo de evacuación (m), A.130 art. 26:
+  -- 45 m sin rociadores (60 m con). Se mide en cada piso hasta llegar
+  -- a una escalera o a una salida; los tramos de escalera no cuentan.
+  public DIST_HORIZONTAL_MAX : real = 45.0;
+
 -- ============================================================
 -- TIPOS BÁSICOS
 -- Identificadores únicos para nodos y tramos del grafo.

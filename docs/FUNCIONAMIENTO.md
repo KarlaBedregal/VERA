@@ -358,7 +358,7 @@ automáticamente tras cada cambio de estado, no solo cuando un test los llama.
 La validación tiene dos frentes complementarios: **pruebas basadas en escenarios**
 (VDM++/Overture) y **model checking exhaustivo** (UPPAAL).
 
-### 6.1. Escenarios de prueba T1–T20 (clase `Test`)
+### 6.1. Escenarios de prueba T1–T23 (clase `Test`)
 
 Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 
@@ -384,6 +384,9 @@ Marco metodológico: NIST TN 1822 (Ronchi et al., 2013).
 | **T19** Cota de flujo máximo | Pabellón generado: el flujo es 120, 310 y 390 con 30, 80 y 120 personas por aula (calculado a mano), y 240 con la escalera bloqueada. Se cumple CCRP ≤ óptimo ≤ flujo. |
 | **T20** Aulas en grupos | Con 80 y 120 personas por aula, CCRP lleva 240 y la asignación por grupos 310 y 390 (= flujo máximo), respetando capacidades; alguna aula sale solo en parte. En el contraejemplo de T18 los grupos no ayudan (100 frente a 200). |
 | **T18** CCRP no es óptimo | Contraejemplo (§3.6): CCRP lleva 100 personas, el óptimo 200. La asignación de CCRP sigue cumpliendo I1–I4. **Es un hallazgo, no un error.** |
+| **T21** Pabellón real (1 escalera) | `PabellonSistemas`, generado del Excel (§7): la única escalera (150 personas) no alcanza para los 240 ocupantes de los pisos 1 y 2; CCRP atiende el piso 2 y un aula del piso 1; las aulas 102–104 quedan `SIN_RUTA`. I1–I5 se cumplen y el tiempo estimado supera 180 s. |
+| **T22** Punto único de falla | En el pabellón real, bloquear la escalera (2161) deja `SIN_RUTA` las 8 aulas de los pisos 1 y 2; la planta baja sigue en tránsito; I1–I5 se cumplen. |
+| **T23** Recorrido horizontal (art. 26) | `recorridoHorizontal` = 7 m (referencia) y 16.5 m (real); ambos ≤ 45 m. Un pasillo de 50 m aparece en `getAulasFueraDeDistancia`. |
 
 Cómo ejecutar (resumen): en Overture, seleccionar la clase `Test`, lanzar como
 *VDM Launch Configuration* y llamar cada operación `T1_…()`. El resultado esperado
@@ -453,40 +456,76 @@ Salida real en `uppaal/resultados.txt`; detalle y comandos en `uppaal/README.md`
 
 ---
 
-## 7. Los datos: medidas reales y su efecto en el ruteo
+## 7. Los datos: el pabellón se describe en un Excel
 
-El modelo es **independiente de los datos**: cualquier pabellón real puede cargarse
-como subclase de `Pabellon`. Las medidas físicas entran por **dos campos de cada
-tramo**, y cada uno afecta el ruteo de forma distinta:
+El modelo es **independiente de los datos**: cualquier pabellón se arma con
+`agregarNodo`/`agregarTramo` como subclase de `Pabellon`. Desde la Fase 6 esa
+subclase **se genera desde un Excel**, el mismo que la demo carga con un botón.
 
-- **`ancho` (metros) → capacidad (Norma A.130).** Un tramo más ancho admite más
-  personas: `floor(ancho/0.005)` para pasillos y puertas, `floor(ancho/0.008)` para
-  escaleras. El ancho decide **cuánta gente cabe** y, por tanto, cuándo una ruta
-  queda descartada por falta de capacidad residual.
+### 7.1. El formato
 
-- **`largo_m` / `longitud` (metros) → distancia real (RF04).** La longitud alimenta
-  a **Dijkstra**: decide **cuál ruta es la más corta en metros**. Dos rutas con la
-  misma capacidad se diferencian por sus longitudes.
+Una fila por **elemento real** (plantilla `data/pabellon-PLANTILLA.xlsx`); las
+columnas se reconocen por su nombre aunque cambie el orden o la redacción
+("Ancho (m)", "Longitud", "Nivel", "Alumnos"…), y se aceptan decimales con coma:
 
-### El archivo `data/pabellon-medidas.csv`
+| Columna | Qué es |
+|---|---|
+| `tipo` | `AULA`, `ESCALERA`, `PASILLO` o `SALIDA` (también `PUERTA` de aula/salida, `SALON`, `GRADA`…) |
+| `piso` | 0 = planta baja (`PB` también vale). Una `ESCALERA` va en el piso **desde el que baja**. |
+| `nombre` | libre; las escaleras se identifican por nombre ("Escalera A" en todos los pisos) |
+| `ancho_m` | ancho libre → **capacidad A.130** y flujo SFPE |
+| `largo_m` | distancia caminada → **tiempo** (Dijkstra) y **recorrido horizontal** (art. 26) |
+| `personas` | ocupantes del aula |
+| `escalera` | (opcional, en `PASILLO`) a qué escalera lleva |
 
-Es la tabla de medidas del pabellón de referencia. Columnas:
+**Celda vacía = supuesto**, y queda marcado así: el ancho toma el mínimo A.130
+(puerta 1.00 m, escalera 1.20 m, pasillo 2.40 m); el largo, el de otro elemento
+igual ya medido o, si no hay, el de referencia; las personas, 30.
 
-```
-elemento_id, tipo, piso, descripcion, ancho_m, largo_m, capacidad_A130, notas
-```
+### 7.2. Del Excel al grafo
 
-- `ancho_m` determina la capacidad (columna `capacidad_A130`, ya precalculada).
-- `largo_m` es la distancia real para Dijkstra/RF04.
-- Todas las filas están marcadas **"REFERENCIA - medir"**: los valores de
-  `largo_m` son **placeholders** de referencia que deben **reemplazarse por
-  mediciones reales** del pabellón.
+`demo/js/excel.js` arma el grafo con la tipología **pasillo con aulas a un lado,
+escaleras que bajan piso a piso y salidas en planta baja**: cada aula se une al
+pasillo de su piso por su puerta; cada escalera tiene un descanso por piso, al
+que se llega por un tramo de pasillo, y baja al descanso del piso inferior (o al
+pasillo de planta baja); las salidas salen del pasillo de planta baja. Los IDs
+siguen la convención de `PabellonUNSA` (aula `f·100+k`, puerta `3000+f·100+k`,
+escalera `2000+f·100+60+s`, salida `90+k`…), de modo que **el Excel de referencia
+reproduce exactamente el grafo verificado** (22 tramos idénticos).
 
-> **Cómo entran al modelo.** Al obtener las medidas reales, hay que actualizar el
-> **6º argumento (`longitud`) de cada `Tramo`** en `model/PabellonUNSA.vdmpp`
-> (y el `ancho`, 5º argumento, si cambia). El CSV y la especificación deben quedar
-> coherentes. Los comentarios de `PabellonUNSA.vdmpp` ya señalan los tramos a
-> actualizar.
+El mismo lector se usa en dos lugares:
+
+- **Demo**: botón *Cargar pabellón*; el plano (`plano.js`) se calcula solo: ancho
+  del edificio según aulas y escaleras, cada escalera en el hueco que mejor respeta
+  el largo del pasillo, profundidad del vestíbulo según el largo de la salida.
+- **Modelo formal**: `node tools/gen_pabellon.js` escribe `model/PabellonSistemas.vdmpp`
+  (y `demo/js/datos.js`); con `node tools/gen_pabellon.js data/x.xlsx Clase` se
+  genera cualquier otra instancia, sobre la que corren los tests e invariantes.
+
+### 7.3. El pabellón real de Sistemas
+
+`data/pabellon-sistemas.xlsx` describe el pabellón de Sistemas de la UNSA, que
+tiene **una sola escalera** y dos salidas. Los largos son las medidas de campo de
+Dean (`data/pabellon-medidas-ACTUALIZADO.xlsx`): puertas 1.0 m, pasillo hasta la
+escalera 15.5 m, escalera 10 m por piso, salida 10 m; la segunda salida no se midió
+y se supone igual. **Los anchos no se midieron** (mínimo A.130) y la ocupación es la
+de referencia (30). Con esos datos (T21–T23):
+
+| | Referencia (2 escaleras) | Real (1 escalera) |
+|---|---|---|
+| Aulas sin ruta (sin bloqueos) | 0 | **3 (90 personas)**: la escalera admite 150 y la necesitan 240 |
+| Si se bloquea la escalera 2161 | se usa la escalera B | **pisos 1 y 2 sin ruta** (punto único de falla) |
+| Tiempo estimado (SFPE) | 225 s | 273 s |
+| Recorrido horizontal máximo (art. 26: 45 m) | 7 m | 16.5 m — cumple |
+
+El recorrido horizontal (`Planificador.recorridoHorizontal`) es la mayor distancia
+que se camina **en un mismo piso** hasta una escalera o salida: cada tramo de
+escalera corta la suma, porque el art. 26 limita el recorrido horizontal, no el
+total. No incluye la distancia dentro del aula (del asiento más lejano a la
+puerta), que el modelo no representa.
+
+Lo que más puede cambiar estos resultados es **medir los anchos reales**: con una
+escalera de 1.92 m (240 × 0.008) ninguna aula quedaría sin ruta.
 
 ---
 

@@ -6,7 +6,7 @@
     Script headless que:
       1. Localiza Java y las librerías VDMJ (Overture Tools).
       2. Compila (análisis sintáctico + comprobación de tipos) model/, tests/ y lib/.
-      3. Ejecuta los escenarios T1–T20 de tests/Test.vdmpp.
+      3. Ejecuta los escenarios T1–T23 de tests/Test.vdmpp.
       4. Ejecuta las trazas combinatorias TC1–TC7 de tests/Traces.vdmpp.
       5. Muestra una tabla resumen PASS/FAIL y devuelve código de salida
          0 si todo pasó, 1 si algún test falló.
@@ -179,7 +179,7 @@ Write-Host "  OK: $classes clases, sin errores de sintaxis, tipos ni finalizacio
 Write-Host ""
 
 # --------------------------------------------------------------------------
-# 5. Escenarios T1-T20
+# 5. Escenarios T1-T23
 # --------------------------------------------------------------------------
 $Tests = @(
     @{ Id = "T1"; Nombre = "Evacuacion normal";              Op = "T1_evacuacionNormal" },
@@ -201,10 +201,13 @@ $Tests = @(
     @{ Id = "T17"; Nombre = "CCRP alcanza el optimo"; Op = "T17_ccrpAlcanzaOptimo" },
     @{ Id = "T18"; Nombre = "CCRP no siempre es optimo"; Op = "T18_ccrpNoEsOptimo" },
     @{ Id = "T19"; Nombre = "Cota de flujo maximo"; Op = "T19_cotaFlujoMaximo" },
-    @{ Id = "T20"; Nombre = "Aulas en grupos"; Op = "T20_aulasEnGrupos" }
+    @{ Id = "T20"; Nombre = "Aulas en grupos"; Op = "T20_aulasEnGrupos" },
+    @{ Id = "T21"; Nombre = "Pabellon real: una escalera"; Op = "T21_pabellonRealUnaEscalera" },
+    @{ Id = "T22"; Nombre = "Punto unico de falla"; Op = "T22_puntoUnicoDeFalla" },
+    @{ Id = "T23"; Nombre = "Recorrido horizontal (art. 26)"; Op = "T23_recorridoHorizontal" }
 )
 
-Write-Host "[2/3] Escenarios T1-T20 ..." -ForegroundColor Yellow
+Write-Host "[2/3] Escenarios T1-T23 ..." -ForegroundColor Yellow
 $Results = @()
 foreach ($t in $Tests) {
     if ($Only -ne "" -and "$($t.Id) $($t.Nombre)" -notlike "*$Only*") { continue }

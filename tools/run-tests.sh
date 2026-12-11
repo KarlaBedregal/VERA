@@ -6,7 +6,7 @@
 #
 #   1. Localiza Java y las librerias VDMJ (Overture Tools).
 #   2. Compila model/, tests/ y lib/.
-#   3. Ejecuta los escenarios T1-T20.
+#   3. Ejecuta los escenarios T1-T23.
 #   4. Ejecuta las trazas combinatorias TC1-TC7.
 #   5. Muestra un resumen PASS/FAIL (codigo de salida 0 = todo OK).
 #
@@ -118,7 +118,7 @@ record() { # id nombre estado detalle
   fi
 }
 
-echo "[2/3] Escenarios T1-T20 ..."
+echo "[2/3] Escenarios T1-T23 ..."
 for t in \
   "T1|Evacuacion normal|T1_evacuacionNormal" \
   "T2|Bloqueo de escalera|T2_bloqueoEscalera" \
@@ -139,7 +139,7 @@ for t in \
   "T17|CCRP alcanza el optimo|T17_ccrpAlcanzaOptimo" \
   "T18|CCRP no siempre es optimo|T18_ccrpNoEsOptimo" \
   "T19|Cota de flujo maximo|T19_cotaFlujoMaximo" \
-  "T20|Aulas en grupos|T20_aulasEnGrupos" ; do
+  "T20|Aulas en grupos|T20_aulasEnGrupos" \n  "T21|Pabellon real: una escalera|T21_pabellonRealUnaEscalera" \n  "T22|Punto unico de falla|T22_puntoUnicoDeFalla" \n  "T23|Recorrido horizontal (art. 26)|T23_recorridoHorizontal" ; do
   IFS='|' read -r id name op <<< "$t"
   [ -n "$ONLY" ] && [[ "$id $name" != *"$ONLY"* ]] && continue
   OUT=$(run_vdmj $SOURCES -e "new Test().$op()")

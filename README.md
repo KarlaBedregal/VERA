@@ -112,14 +112,43 @@ Las fuentes PlantUML (`.puml`), las versiones Mermaid editables y los PNG render
 
 ## 8. Datos y mediciones
 
-**El modelo es independiente de los datos.** Las dimensiones del pabellón (ancho, longitud, estado de cada tramo) se cargan desde la instancia, y como referencia se documentan en [`data/pabellon-medidas.csv`](data/pabellon-medidas.csv). En cada tramo:
+**El modelo es independiente de los datos: un pabellón se describe en un Excel** y VERA arma solo el grafo, el plano, las rutas, la simulación y la clase VDM++. Formato (plantilla [`data/pabellon-PLANTILLA.xlsx`](data/pabellon-PLANTILLA.xlsx), una fila por elemento real; las columnas se reconocen por nombre):
 
-- **`ancho_m`** → determina la **capacidad A.130** (`floor(ancho/0.005)` pasillo/puerta, `floor(ancho/0.008)` escalera).
-- **`largo_m`** → determina el **tiempo de caminata** usado por Dijkstra (RF04) y la estimación de tiempo.
+| tipo | piso | nombre | ancho_m | largo_m | personas |
+|---|---|---|---|---|---|
+| AULA | 2 | Aula 201 | ancho de la puerta | puerta → centro del pasillo | ocupantes |
+| PASILLO | 2 | Pasillo piso 2 | ancho libre | centro del pasillo → escalera | |
+| ESCALERA | 2 | Escalera A | entre pasamanos | de este piso al de abajo | |
+| SALIDA | 0 | Puerta principal | ancho de la puerta | pasillo → afuera | |
 
-> ⚠ **Las longitudes actuales (`largo_m`) son VALORES DE REFERENCIA.** Se reemplazarán por **mediciones reales del pabellón de Sistemas**. Para el levantamiento en campo existe la plantilla [`data/pabellon-medidas-PLANTILLA.xlsx`](data/pabellon-medidas-PLANTILLA.xlsx). Al registrar las medidas reales, debe actualizarse también el 6.º argumento (`longitud`) de cada `Tramo` en `PabellonUNSA.vdmpp`.
+- **`ancho_m`** → **capacidad A.130** (`floor(ancho/0.005)` pasillo/puerta, `floor(ancho/0.008)` escalera) y flujo SFPE.
+- **`largo_m`** → **tiempo de caminata** (Dijkstra, RF04), estimación de tiempo y recorrido horizontal (art. 26).
+- **Celda vacía = valor supuesto**: mínimo A.130 para el ancho, el de otro elemento igual (o de referencia) para el largo, 30 personas. La demo muestra cuántas medidas son de campo y cuántas supuestas.
+- Se puede describir cualquier pabellón **de pasillo con aulas a un lado, escaleras piso a piso y salidas en planta baja** (hasta 10 pisos, 9 escaleras y 9 salidas).
 
-Al ser independiente de los datos, sustituir las mediciones de referencia por las reales **no cambia la lógica ni las garantías del modelo**: solo afecta a los valores concretos de capacidad y distancia.
+Pabellones incluidos:
+
+| Excel | Qué es | En VDM++ |
+|---|---|---|
+| [`pabellon-referencia.xlsx`](data/pabellon-referencia.xlsx) | Referencia: 3 pisos, 4 aulas/piso, **2 escaleras**, 2 salidas, mínimos A.130 | `PabellonUNSA` (el lector reproduce exactamente su grafo) |
+| [`pabellon-sistemas.xlsx`](data/pabellon-sistemas.xlsx) | **Pabellón real de Sistemas (UNSA)**: **1 escalera**, 2 salidas; largos medidos por Dean (puertas 1 m, pasillo 15.5 m, escalera 10 m, salida 10 m); anchos no medidos (mínimo A.130) | `PabellonSistemas` (generado) |
+
+Para regenerar la demo y la clase VDM++ tras editar un Excel (`python data/gen_ejemplos.py` vuelve a crear los tres Excel de ejemplo):
+
+```bash
+node tools/gen_pabellon.js                                   # demo/js/datos.js + model/PabellonSistemas.vdmpp
+node tools/gen_pabellon.js data/otro.xlsx PabellonOtro       # otra instancia → model/PabellonOtro.vdmpp
+```
+
+**Lo que dice el modelo del pabellón real** (T21–T23, con 30 personas por aula y anchos A.130 supuestos):
+1. La única escalera (1.20 m → 150 personas) no alcanza para los 240 ocupantes de los pisos 1 y 2: **3 aulas del piso 1 (90 personas) quedan sin ruta** aun sin bloqueos.
+2. **Punto único de falla**: si se bloquea la escalera, las 8 aulas de los pisos 1 y 2 quedan sin ruta (en el de referencia se resuelve con la escalera B).
+3. Tiempo estimado **≈ 273 s** (referencia: 225 s).
+4. **Cumple el art. 26** (recorrido horizontal ≤ 45 m): el mayor es 16.5 m (puerta 1 + pasillo 15.5).
+
+Medir los anchos reales (puertas, escalera, salidas) es lo que más puede cambiar estos resultados.
+
+Los archivos `pabellon-medidas*.csv/xlsx` son del formato anterior (por `elemento_id`); el lector también los acepta.
 
 ---
 
@@ -129,7 +158,7 @@ Al ser independiente de los datos, sustituir las mediciones de referencia por la
 
 1. El repositorio incluye el archivo **`.project`** de Overture. Importarlo con *File → Import → Existing Projects into Workspace* (o abrir la carpeta con la extensión **VDM VSCode**).
 2. Verificar que `model/*.vdmpp` compila sin errores (el proyecto se compila con el *builder* de Overture VDM++).
-3. Correr los **tests T1–T20** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
+3. Correr los **tests T1–T23** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
 
 **Toda la batería de una vez** (compila, corre T1–T20 y las trazas TC1–TC7, y muestra un resumen PASS/FAIL;
 busca solo el VDMJ de la extensión VDM VSCode):
@@ -171,6 +200,10 @@ java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp lib/*.vdmpp -e "new Test().
 | **T14** | Tiempo calculado a mano: 20.0 s de caminata + 65.9 s de cola = 85.9 s. |
 | **T15** | La cola crece con la gente y baja con el ancho de la puerta. |
 | **T16** | Un aula que **cabe** pero tarda más de 180 s se reporta en `getAulasFueraDeTiempo`. |
+| **T17–T20** | Optimalidad (CCRP vs fuerza bruta), cota de flujo máximo y aulas en grupos (ver `docs/FUNCIONAMIENTO.md` §3.6–3.7). |
+| **T21** | Pabellón **real** de Sistemas (`PabellonSistemas`, generado del Excel): con una sola escalera, 3 aulas del piso 1 quedan `SIN_RUTA`; I1–I5 se cumplen. |
+| **T22** | Punto único de falla: bloquear la escalera deja sin ruta a los pisos 1 y 2; la planta baja sigue saliendo. |
+| **T23** | Recorrido horizontal (A.130 art. 26, 45 m): 7 m en la referencia, 16.5 m en el real; un pasillo de 50 m se reporta en `getAulasFueraDeDistancia`. |
 
 **Pruebas combinatorias** (`Traces`): en VS Code, panel *Combinatorial Testing* → clase `Traces`.
 Por consola, **una traza por ejecución** (si se le envía otra línea mientras corre, VDMJ la toma como
@@ -196,18 +229,18 @@ Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open Syst
 
 | Componente | Estado |
 |---|---|
-| Modelo VDM++ (6 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
+| Modelo VDM++ (8 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
 | Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra (por tiempo de caminata) activo por defecto. |
 | Tiempo de evacuación (SFPE) | Estimado por aula y total; referencia 180 s. Pabellón de referencia ≈ 225 s. |
-| Tests T1–T20 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
+| Tests T1–T23 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
 | Obligaciones de prueba (POG) | 934 generadas por VDMJ para el modelo (195 de contenido + 739 marcadas *Unchecked in VDM++*; 1114 contando los tests). Respaldadas por pruebas; no se descargaron con un demostrador. |
 | Trazas TC1–TC7 | **Pasan** los **645 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final; TC7: 168, CCRP ≤ óptimo ≤ flujo máximo y grupos factibles). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
 | Model checking UPPAAL (P1–P14 + tiempo + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
 | Diagramas UML | Fuentes `.puml` alineadas con el código (visibilidades, Dijkstra, `FINALIZADO_PARCIAL`). |
-| Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
-| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T20 sin error. |
+| Mediciones reales del pabellón | **Parciales**: largos medidos por Dean (pabellón de Sistemas, 1 escalera); anchos aún supuestos (mínimo A.130). Cualquier pabellón se carga desde un Excel. |
+| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos), T1–T23 y TC1–TC7 sin error (`tools/run-tests`: 30/30). |
 
-> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T20 y las trazas TC1–TC7 (645 casos) se ejecutan correctamente; las propiedades P1–P14 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
+> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T23 y las trazas TC1–TC7 (645 casos) se ejecutan correctamente (además de T21–T23); las propiedades P1–P14 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
 
 Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
@@ -217,9 +250,10 @@ Proyecto académico del curso **Aspectos Formales de Especificación y Verificac
 
 ```
 VERA/
-├── model/                      # Especificación VDM++ (6 clases)
+├── model/                      # Especificación VDM++ (8 clases)
 │   ├── Tipos.vdmpp             # Tipos, records y funciones de capacidad (A.130)
 │   ├── Pabellon.vdmpp          # Grafo del edificio e invariantes estructurales
+│   ├── PabellonSistemas.vdmpp  # Pabellón REAL (1 escalera) — GENERADO desde data/pabellon-sistemas.xlsx
 │   ├── PabellonUNSA.vdmpp      # Instancia de referencia (3 pisos, 4 aulas/piso)
 │   ├── GeneradorPabellon.vdmpp # Generador de pabellones de N pisos (escalabilidad)
 │   ├── Planificador.vdmpp      # BFS + Dijkstra (RF04) + asignación estilo CCRP
@@ -230,7 +264,8 @@ VERA/
 │   ├── Traces.vdmpp            # Pruebas combinatorias TC1–TC7 (645 casos)
 │   └── Demo.vdmpp              # Demostración por consola (demoNormal, demoBloqueo, demoCapacidad)
 ├── lib/IO.vdmpp                # Librería estándar IO de Overture (la usa Demo)
-├── tools/                      # run-tests.ps1 / run-tests.sh (toda la batería) e interprete.ps1
+├── tools/                      # run-tests.ps1 / run-tests.sh (toda la batería), interprete.ps1 y
+│                               # gen_pabellon.js (Excel → demo/js/datos.js y clase VDM++)
 ├── .vscode/                    # launch.json: compilar y correr cada test desde VS Code
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
 │   ├── VERA.xml                # Modelo principal, autómatas temporizados (P1–P14)
@@ -242,14 +277,18 @@ VERA/
 │   ├── propiedades.q           # Consultas de vera_jack.xml
 │   └── simulador_vera.py       # Exploración del espacio de estados en Python (referencia de vera_jack.xml)
 ├── data/
-│   ├── pabellon-medidas.csv            # Dimensiones (longitudes de REFERENCIA)
-│   └── pabellon-medidas-PLANTILLA.xlsx # Plantilla para el levantamiento en campo
+│   ├── pabellon-PLANTILLA.xlsx         # Plantilla para describir un pabellón (formato actual)
+│   ├── pabellon-referencia.xlsx        # Pabellón de referencia (2 escaleras) = PabellonUNSA
+│   ├── pabellon-sistemas.xlsx          # Pabellón real de Sistemas (1 escalera, medidas de Dean)
+│   ├── gen_ejemplos.py                 # Genera los tres Excel anteriores
+│   └── pabellon-medidas*.csv/xlsx      # Formato anterior (por elemento_id); también se pueden cargar
 ├── demo/                       # Demo visual interactiva (abrir demo/index.html, funciona sin internet)
 │   ├── js/modelo.js            # Ruteo CCRP, Dijkstra por tiempo, SFPE e invariantes I1–I5 (réplica de VDM++)
 │   ├── js/plano.js             # Plano arquitectónico en metros y recorridos de cada tramo
 │   ├── js/sim.js               # Simulación persona a persona (SFPE, colas, sismo, narración)
 │   ├── js/sketch.js            # Vista p5.js: plano, personas, corte, gráfico e interacción
-│   ├── js/datos.js             # Generado por gen_datos.py desde data/pabellon-medidas.csv
+│   ├── js/excel.js             # Lector del Excel de pabellón → grafo (lo usa también tools/gen_pabellon.js)
+│   ├── js/datos.js             # GENERADO por tools/gen_pabellon.js: pabellones precargados
 │   └── lib/                    # p5.js 1.9.4 y SheetJS 0.18.5 locales (sin CDN)
 ├── docs/
 │   └── diagramas/              # Diagramas UML (ver docs/diagramas/README.md)
