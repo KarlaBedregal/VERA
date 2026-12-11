@@ -131,12 +131,26 @@ Al ser independiente de los datos, sustituir las mediciones de referencia por la
 2. Verificar que `model/*.vdmpp` compila sin errores (el proyecto se compila con el *builder* de Overture VDM++).
 3. Correr los **tests T1–T20** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
 
-**Verificación por línea de comandos** (Git Bash; usa el VDMJ que trae la extensión VDM VSCode):
+**Toda la batería de una vez** (compila, corre T1–T20 y las trazas TC1–TC7, y muestra un resumen PASS/FAIL;
+busca solo el VDMJ de la extensión VDM VSCode):
+
+```bash
+powershell -ExecutionPolicy Bypass -File tools/run-tests.ps1   # Windows  (-Only T10 para una sola prueba)
+bash tools/run-tests.sh                                        # Git Bash, Linux o macOS
+```
+
+**Demostración por consola** (`tests/Demo.vdmpp`, imprime el estado con `IO`; en VS Code
+también está en *Run and Debug*, configuraciones de `.vscode/launch.json`): `new Demo().demoNormal()`,
+`demoBloqueo()` y `demoCapacidad()`. Fuera de VS Code necesita la librería estándar de VDMJ
+(`stdlib-4.7.0.jar`) en el classpath; los scripts de `tools/` ya la agregan.
+
+**Comandos sueltos** (Git Bash; usa el VDMJ que trae la extensión VDM VSCode; `lib/` es necesaria
+porque `Demo` usa la clase `IO`):
 
 ```bash
 J=$(find ~/.vscode/extensions/overturetool.vdm-vscode-*/resources/jars/vdmj -name "vdmj-4.7.0.jar")
-java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp -e 1                                  # compilar
-java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp -e "new Test().T1_evacuacionNormal()"  # un test → ()
+java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp lib/*.vdmpp -e 1                                  # compilar
+java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp lib/*.vdmpp -e "new Test().T1_evacuacionNormal()"  # un test → ()
 ```
 
 | Test | Escenario |
@@ -163,7 +177,7 @@ Por consola, **una traza por ejecución** (si se le envía otra línea mientras 
 interrupción y cancela el caso en curso):
 
 ```bash
-{ echo 'runtrace Traces`TC5_Combinatoria'; sleep 25; echo quit; } | java -jar "$J" -vdmpp -w -i model/*.vdmpp tests/*.vdmpp
+{ echo 'runtrace Traces`TC5_Combinatoria'; sleep 25; echo quit; } | java -jar "$J" -vdmpp -w -i model/*.vdmpp tests/*.vdmpp lib/*.vdmpp
 ```
 
 | Traza | Casos | Qué explora |
@@ -213,13 +227,20 @@ VERA/
 │   └── SistemaEvacuacion.vdmpp # Ciclo de vida e invariantes de seguridad I1–I5
 ├── tests/
 │   ├── Test.vdmpp              # Escenarios T1–T20
-│   └── Traces.vdmpp            # Pruebas combinatorias TC1–TC7 (645 casos)
+│   ├── Traces.vdmpp            # Pruebas combinatorias TC1–TC7 (645 casos)
+│   └── Demo.vdmpp              # Demostración por consola (demoNormal, demoBloqueo, demoCapacidad)
+├── lib/IO.vdmpp                # Librería estándar IO de Overture (la usa Demo)
+├── tools/                      # run-tests.ps1 / run-tests.sh (toda la batería) e interprete.ps1
+├── .vscode/                    # launch.json: compilar y correr cada test desde VS Code
 ├── uppaal/                     # Model checking (ver uppaal/README.md)
 │   ├── VERA.xml                # Modelo principal, autómatas temporizados (P1–P14)
 │   ├── VERA_sin_guarda.xml     # Experimento de error
 │   ├── consultas.q             # Propiedades P1–P14
 │   ├── consultas_tiempo.q      # Peor/mejor tiempo y T_MAX
-│   └── consultas_error.q       # Consultas del experimento de error
+│   ├── consultas_error.q       # Consultas del experimento de error
+│   ├── vera_jack.xml           # Modelo alternativo (versión de octubre); no compila en UPPAAL 5, no es el oficial
+│   ├── propiedades.q           # Consultas de vera_jack.xml
+│   └── simulador_vera.py       # Exploración del espacio de estados en Python (referencia de vera_jack.xml)
 ├── data/
 │   ├── pabellon-medidas.csv            # Dimensiones (longitudes de REFERENCIA)
 │   └── pabellon-medidas-PLANTILLA.xlsx # Plantilla para el levantamiento en campo
