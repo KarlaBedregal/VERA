@@ -12,13 +12,25 @@
 <body>
   <header>
     <h1>VERA <span>· Simulador de Evacuación Sísmica</span></h1>
-    <p class="sub">Plano del pabellón de referencia · personas con física <b>SFPE</b> · rutas <b>CCRP</b> con capacidad <b>Norma A.130</b> · UNSA 2026</p>
+    <p class="sub">Cualquier pabellón descrito en un Excel · personas con física <b>SFPE</b> · rutas <b>CCRP</b> con capacidad <b>Norma A.130</b> · UNSA 2026</p>
   </header>
 
   <main>
     <section id="lienzo"></section>
 
     <aside id="panel">
+      <!-- ------- Pabellón (precargado o desde un Excel) ------- -->
+      <div class="card">
+        <h2>Pabellón</h2>
+        <select id="selPab" title="Pabellones precargados (data/*.xlsx)"></select>
+        <div id="fichaPab" class="ficha"></div>
+        <button id="btnCargar" class="btn">📁 Cargar pabellón (Excel/CSV)</button>
+        <input type="file" id="inputArchivo" accept=".csv,.xlsx,.xls" style="display:none" />
+        <p class="hint">Una fila por elemento: <b>tipo</b> (AULA, ESCALERA, PASILLO, SALIDA), <b>piso</b>,
+          <b>nombre</b>, <b>ancho_m</b>, <b>largo_m</b>, <b>personas</b>. Plantilla:
+          <code>data/pabellon-PLANTILLA.xlsx</code>. Celda vacía = valor supuesto.</p>
+      </div>
+
       <!-- ------- Controles ------- -->
       <div class="card">
         <div class="fila">
@@ -48,7 +60,7 @@
         <div class="fila wrap">
           <button class="btn esc" data-esc="normal">Normal</button>
           <button class="btn esc" data-esc="vivo">Escalera bloqueada a los 0:45</button>
-          <button class="btn esc" data-esc="dobleP2">Piso 2 sin escaleras</button>
+          <button class="btn esc" data-esc="dobleP2">Piso superior sin escaleras</button>
           <button class="btn esc" data-esc="aforo">Aforo alto (60)</button>
         </div>
       </div>
@@ -88,19 +100,12 @@
         </div>
       </div>
 
-      <!-- ------- Datos reales ------- -->
-      <div class="card">
-        <h2>Medidas del pabellón</h2>
-        <button id="btnCargar" class="btn">📁 Cargar Excel/CSV de medidas</button>
-        <input type="file" id="inputArchivo" accept=".csv,.xlsx" style="display:none" />
-        <p class="hint">Columnas <b>elemento_id</b>, <b>ancho_m</b>, <b>largo_m</b>. Cambian el plano,
-          la capacidad A.130, el flujo de las puertas y las rutas.</p>
-      </div>
     </aside>
   </main>
 
   <script src="lib/xlsx.full.min.js"></script>
   <script src="js/datos.js"></script>
+  <script src="js/excel.js"></script>
   <script src="js/modelo.js"></script>
   <script src="js/plano.js"></script>
   <script src="js/sim.js"></script>

@@ -346,6 +346,29 @@ operations
     return tiempoCaminataRuta(ruta) + tiempoColaRuta(ruta);
 
   -- ----------------------------------------------------------
+  -- recorridoHorizontal (A.130 art. 26): el mayor tramo de la ruta
+  -- que se camina SIN escaleras, es decir, la distancia en metros
+  -- que se recorre en un mismo piso hasta llegar a una escalera
+  -- (o a la salida). Cada escalera corta la suma.
+  -- Ej.: puerta 1 + pasillo 15.5 | escalera | escalera | salida 10
+  --      → máx(16.5, 10) = 16.5 m.
+  -- ----------------------------------------------------------
+  public pure recorridoHorizontal: Tipos`Ruta ==> real
+  recorridoHorizontal(ruta) ==
+  (
+    dcl m : real := 0, s : real := 0;
+    for i = 1 to len ruta - 1 do
+    (
+      dcl t : [Tipos`Tramo] := pabellon.getTramoEntre(ruta(i), ruta(i+1));
+      if t <> nil
+      then if t.tipo = <ESCALERA>
+           then s := 0
+           else ( s := s + t.longitud; if s > m then m := s )
+    );
+    return m
+  );
+
+  -- ----------------------------------------------------------
   -- asignarPorGrupos (Fase 14): como asignarTodas, pero si un aula
   -- NO cabe entera en ninguna ruta, se divide en GRUPOS que llenan
   -- la capacidad residual de las rutas disponibles (de la más

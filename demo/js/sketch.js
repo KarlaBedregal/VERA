@@ -5,13 +5,15 @@
 // la geometría (plano.js). Solo dibuja y conecta la interfaz.
 // ============================================================
 const W = 1120, H = 860;            // espacio de diseño
-const ESC = 20.5;                   // px por metro
 const X0 = 40;                      // borde izquierdo del plano
-const Y0 = { 2: 34, 1: 270, 0: 506 };
 const COLX = 800;                   // columna derecha (corte + gráfico)
+let ESC = 20.5;                     // px por metro (se ajusta al tamaño del pabellón)
+let Y0 = {};                        // borde superior de cada piso en pantalla
 
 let pab, SC = 1, ox = 0, oy = 0;
-let ocupacion = 30, algoritmo = "DIJKSTRA", reaccion = true;
+let datosActuales = null;           // pabellón cargado (DATOS de un Excel)
+let ocupacion = null;               // null = personas de cada aula según el Excel
+let algoritmo = "DIJKSTRA", reaccion = true;
 let corriendo = false, velocidad = 4;
 let zonas = [], rutasDibujo = [], hover = null;
 let programado = null;              // bloqueo programado { t, tid }
@@ -24,6 +26,9 @@ const C = {
   A: "#ffb347", B: "#4fd1ff", mal: "#ff5c6c", bien: "#37d67a", tx: "#e9f0fb", tx2: "#8ea0bd",
   ext: "#0c1a14", reunion: "#37d67a", estimado: "#b28dff",
 };
+// Un color por salida (en orden): naranja, celeste, lila, verde lima…
+const COLORES_SALIDA = ["#ffb347", "#4fd1ff", "#c792ff", "#b8f05a", "#ff8fb1", "#ffe066"];
+const colorSalida = (s) => COLORES_SALIDA[(s ? s.orden : 0) % COLORES_SALIDA.length];
 
 // ---------- utilidades de coordenadas ----------
 const sx = (x) => X0 + x * ESC;
@@ -37,10 +42,30 @@ function setup() {
   textFont("Segoe UI");
   ajustarLienzo();
   try { sonido = localStorage.getItem("vera-sonido") !== "0"; } catch (e) { /* sin almacenamiento */ }
-  pab = new VERA.Pabellon(DATOS);
-  ocupacion = DATOS.ocupacionDefault || 30;
   bindUI();
+  usarPabellon(window.DATOS, []);
+}
+
+// Cambia el pabellón en uso (precargado o leído de un Excel)
+function usarPabellon(datos, avisos) {
+  datosActuales = datos;
+  pab = new VERA.Pabellon(datos);
+  programado = null; ocupacion = null;
+  PLANO.construir(pab);
+  calcularLayout();
+  mostrarFicha(datos, avisos || []);
   reiniciar();
+}
+
+// Escala y posición vertical de cada piso según el tamaño del pabellón
+function calcularLayout() {
+  const g = PLANO.geo, F = g.pisos.length;
+  const alto = H - 44, porPiso = 38;
+  ESC = Math.min(20.5, (COLX - X0 - 24) / g.ANCHO,
+                 (alto - porPiso * F) / ((F - 1) * g.ySur + g.yExterior));
+  Y0 = {};
+  let y = 34;
+  for (const f of g.pisos) { Y0[f] = y; y += (f === 0 ? g.yExterior : g.ySur) * ESC + porPiso; }
 }
 
 function ajustarLienzo() {
@@ -54,7 +79,7 @@ function windowResized() { ajustarLienzo(); }
 // ---------- escenario ----------
 function ocupacionMapa() {
   const m = {};
-  pab.getAulas().forEach((a) => (m[a] = ocupacion));
+  pab.getAulas().forEach((a) => (m[a] = ocupacion != null ? ocupacion : (pab.nodos[a].personas != null ? pab.nodos[a].personas : 30)));
   return m;
 }
 
@@ -82,7 +107,7 @@ function calcularRutasDibujo() {
     for (const p of wp) {
       if (p.reunion) break;                      // el tramo hasta el punto de reunión no se dibuja
       if (!tramo || tramo.f !== p.f) {
-        tramo = { f: p.f, pts: [], col: sal ? sal.letra : "A" };
+        tramo = { f: p.f, pts: [], col: colorSalida(sal) };
         rutasDibujo.push(tramo);
       }
       tramo.pts.push(p);
@@ -123,7 +148,7 @@ function draw() {
     const amp = 5 * (1 - SIM.S.t / SIM.T_SISMO) + 1.5;
     translate(random(-amp, amp), random(-amp, amp));
   }
-  for (const f of [2, 1, 0]) dibujarPiso(f, fase);
+  for (const f of PLANO.geo.pisos) dibujarPiso(f, fase);
   if (fase === "ALERTA") dibujarAlerta();
   pop();
 
@@ -137,7 +162,7 @@ function draw() {
 
 // ---------- piso ----------
 function dibujarPiso(f, fase) {
-  const g = PLANO.geo, yS = g.ySur;
+  const g = PLANO.geo, yS = g.ySur, AN = g.ANCHO, L = g.LOBBY;
   const enPiso = SIM.S.agentes.filter((a) => !a.done && a.f === f).length;
   noStroke(); fill(C.tx); textSize(13); textStyle(BOLD); textAlign(LEFT, BASELINE);
   text(f === 0 ? "PLANTA BAJA" : "PISO " + f, sx(0), Y0[f] - 10);
@@ -146,15 +171,15 @@ function dibujarPiso(f, fase) {
 
   if (f === 0) dibujarExterior();
   // losas
-  fill(C.losa); rect(sx(0), sy(f, 0), 36 * ESC, yS * ESC);
-  if (f === 0) rect(sx(PLANO.LOBBY.x0), sy(0, yS), (PLANO.LOBBY.x1 - PLANO.LOBBY.x0) * ESC, (PLANO.LOBBY.y1 - yS) * ESC);
+  fill(C.losa); rect(sx(0), sy(f, 0), AN * ESC, yS * ESC);
+  if (f === 0) rect(sx(L.x0), sy(0, yS), (L.x1 - L.x0) * ESC, (L.y1 - yS) * ESC);
   // pasillo con baldosas
-  fill(C.pasillo); rect(sx(0), sy(f, 7), 36 * ESC, (yS - 7) * ESC);
+  fill(C.pasillo); rect(sx(0), sy(f, 7), AN * ESC, (yS - 7) * ESC);
   stroke(255, 255, 255, 10); strokeWeight(1);
-  for (let x = 1.2; x < 36; x += 1.2) line(sx(x), sy(f, 7), sx(x), sy(f, yS));
+  for (let x = 1.2; x < AN; x += 1.2) line(sx(x), sy(f, 7), sx(x), sy(f, yS));
   if (f === 0) {
-    for (let x = PLANO.LOBBY.x0 + 1.2; x < PLANO.LOBBY.x1; x += 1.2) line(sx(x), sy(0, yS), sx(x), sy(0, PLANO.LOBBY.y1));
-    for (let y = yS + 1.2; y < PLANO.LOBBY.y1; y += 1.2) line(sx(PLANO.LOBBY.x0), sy(0, y), sx(PLANO.LOBBY.x1), sy(0, y));
+    for (let x = L.x0 + 1.2; x < L.x1; x += 1.2) line(sx(x), sy(0, yS), sx(x), sy(0, L.y1));
+    for (let y = yS + 1.2; y < L.y1; y += 1.2) line(sx(L.x0), sy(0, y), sx(L.x1), sy(0, y));
   }
   noStroke();
   // aulas
@@ -166,10 +191,11 @@ function dibujarPiso(f, fase) {
     rect(sx(a.x0 + 0.1), sy(f, 0.1), (a.x1 - a.x0 - 0.2) * ESC, 6.85 * ESC);
     dibujarMobiliario(a);
   }
-  // núcleo: servicios higiénicos + escaleras
-  fill(C.nucleo); rect(sx(15), sy(f, 0), 6 * ESC, 7 * ESC);
-  fill(C.tx2); textSize(9); textAlign(CENTER, CENTER); text("SS.HH.", sx(18), sy(f, 1.0));
-  for (const L of ["A", "B"]) dibujarEscalera(g.escPorLetra[L], f);
+  // núcleo de cada escalera
+  for (const e of g.cajas) {
+    noStroke(); fill(C.nucleo); rect(sx(e.x0 - 0.3), sy(f, 0), (e.ancho + 0.6) * ESC, 7 * ESC);
+    dibujarEscalera(e, f);
+  }
 
   dibujarCongestion(f);
   dibujarRutas(f, fase);
@@ -184,11 +210,11 @@ function dibujarPiso(f, fase) {
 }
 
 function dibujarExterior() {
-  const g = PLANO.geo, R = PLANO.REUNION;
+  const g = PLANO.geo, R = g.REUNION, L = g.LOBBY;
   noStroke(); fill(C.ext);
-  rect(sx(0), sy(0, g.ySur), 36 * ESC, (17.2 - g.ySur) * ESC);
+  rect(sx(0), sy(0, g.ySur), g.ANCHO * ESC, (g.yExterior - g.ySur) * ESC);
   // vereda frente a las salidas
-  fill("#18231e"); rect(sx(PLANO.LOBBY.x0 - 1), sy(0, PLANO.LOBBY.y1), (PLANO.LOBBY.x1 - PLANO.LOBBY.x0 + 2) * ESC, 1.4 * ESC);
+  fill("#18231e"); rect(sx(L.x0 - 1), sy(0, L.y1), (L.x1 - L.x0 + 2) * ESC, 1.4 * ESC);
   // punto de reunión
   stroke(C.reunion); strokeWeight(1.5); drawingContext.setLineDash([6, 5]);
   fill(55, 214, 122, 18); rect(sx(R.x0), sy(0, R.y0), (R.x1 - R.x0) * ESC, (R.y1 - R.y0) * ESC, 6);
@@ -212,7 +238,7 @@ function dibujarMobiliario(a) {
 
 function dibujarEscalera(e, f) {
   if (!e) return;
-  const y0 = PLANO.ESC_Y0, w = e.w;
+  const y0 = e.y0, w = e.w, pisoMax = PLANO.geo.pisoMax;
   noStroke(); fill("#1a2540");
   rect(sx(e.x0), sy(f, y0), (e.x1 - e.x0) * ESC, (7 - y0) * ESC);
   // peldaños (cada 0.28 m) en ambos carriles
@@ -226,10 +252,15 @@ function dibujarEscalera(e, f) {
   line(sx(e.cx), sy(f, y0 + 1.0), sx(e.cx), sy(f, 7));
   // flechas: se baja por la izquierda, se llega por la derecha
   noStroke(); fill(C.tx2); textSize(8.5); textAlign(CENTER, CENTER);
-  if (f > 0) { flecha(sx(e.xL), sy(f, 6.0), sy(f, 3.6)); text("BAJA", sx(e.xL), sy(f, 6.5)); }
-  if (f < 2) { flecha(sx(e.xR), sy(f, 3.6), sy(f, 6.0)); text("LLEGA", sx(e.xR), sy(f, 3.1)); }
+  const yA = Math.max(y0 + 1.4, 3.6);
+  if (f > 0) { flecha(sx(e.xL), sy(f, 6.0), sy(f, yA)); text("BAJA", sx(e.xL), sy(f, 6.5)); }
+  if (f < pisoMax) { flecha(sx(e.xR), sy(f, yA), sy(f, 6.0)); text("LLEGA", sx(e.xR), sy(f, yA - 0.5)); }
   fill(C.tx); textStyle(BOLD); textSize(10);
-  text("Esc. " + e.letra, sx(e.cx), sy(f, y0 + 0.5)); textStyle(NORMAL);
+  let rot = "Esc. " + e.letra;
+  const maxW = (e.x1 - e.x0 + 0.5) * ESC;
+  while (textWidth(rot) > maxW && textSize() > 7) textSize(textSize() - 0.5);
+  if (textWidth(rot) > maxW) rot = "Esc.";
+  text(rot, sx(e.cx), sy(f, y0 + 0.5)); textStyle(NORMAL);
 }
 
 function flecha(x, ya, yb) {
@@ -239,34 +270,31 @@ function flecha(x, ya, yb) {
 }
 
 function dibujarMuros(f) {
-  const g = PLANO.geo, yS = g.ySur, L = PLANO.LOBBY;
+  const g = PLANO.geo, yS = g.ySur, L = g.LOBBY, AN = g.ANCHO;
   stroke(C.muro); strokeWeight(0.22 * ESC); strokeCap(SQUARE);
   const seg = (x1, y1, x2, y2) => line(sx(x1), sy(f, y1), sx(x2), sy(f, y2));
   // perímetro
-  seg(0, 0, 36, 0); seg(0, 0, 0, yS); seg(36, 0, 36, yS);
+  seg(0, 0, AN, 0); seg(0, 0, 0, yS); seg(AN, 0, AN, yS);
   if (f === 0) {
-    seg(0, yS, L.x0, yS); seg(L.x1, yS, 36, yS);
+    seg(0, yS, L.x0, yS); seg(L.x1, yS, AN, yS);
     seg(L.x0, yS, L.x0, L.y1); seg(L.x1, yS, L.x1, L.y1);
     const sal = Object.values(g.salidas).sort((a, b) => a.x - b.x);
     let x = L.x0;
     for (const s of sal) { seg(x, L.y1, s.x - s.w / 2, L.y1); x = s.x + s.w / 2; }
     seg(x, L.y1, L.x1, L.y1);
-  } else seg(0, yS, 36, yS);
-  // tabiques entre aulas y núcleo
-  for (const xx of [7.5, 15, 21, 28.5]) seg(xx, 0, xx, 7);
-  // muro aulas / pasillo con vanos de puertas
+  } else seg(0, yS, AN, yS);
+  // tabiques entre aulas y núcleos de escalera
+  for (const xx of g.muros) if (xx > 0 && xx < AN) seg(xx, 0, xx, 7);
+  // muro aulas / pasillo con vanos de puertas y bocas de escalera
   const vanos = Object.values(g.aulas).filter((a) => a.f === f).map((a) => [a.px - a.pw / 2, a.px + a.pw / 2]);
-  const eA = g.escPorLetra.A, eB = g.escPorLetra.B;
-  if (eA) vanos.push([eA.x0, eA.x1]);
-  if (eB) vanos.push([eB.x0, eB.x1]);
+  for (const e of g.cajas) vanos.push([e.x0, e.x1]);
   vanos.sort((a, b) => a[0] - b[0]);
   let x = 0;
   for (const [a, b] of vanos) { seg(x, 7, a, 7); x = b; }
-  seg(x, 7, 36, 7);
-  // núcleo: muro de SS.HH. y entre escaleras
+  seg(x, 7, AN, 7);
+  // fondo de cada caja de escalera (el resto del núcleo es depósito/ducto)
   strokeWeight(0.15 * ESC);
-  seg(15, PLANO.ESC_Y0, 21, PLANO.ESC_Y0);
-  if (eA && eB) seg((eA.x1 + eB.x0) / 2, PLANO.ESC_Y0, (eA.x1 + eB.x0) / 2, 7);
+  for (const e of g.cajas) seg(e.x0 - 0.3, e.y0, e.x1 + 0.3, e.y0);
   strokeCap(ROUND);
   // hojas de puertas (abren hacia el sentido de evacuación)
   stroke(C.muroTenue); strokeWeight(1); noFill();
@@ -279,15 +307,22 @@ function dibujarMuros(f) {
     const hx = sx(s.x - s.w / 2), hy = sy(0, L.y1), r = s.w * ESC;
     line(hx, hy, hx, hy + r); arc(hx, hy, 2 * r, 2 * r, 0, HALF_PI);
     // señal de salida
-    noStroke(); fill(C.bien); rect(sx(s.x) - 24, sy(0, L.y1 - 1.25), 48, 13, 3);
-    fill("#05241a"); textSize(8.5); textStyle(BOLD); textAlign(CENTER, CENTER);
-    text("SALIDA " + s.letra + " ➜", sx(s.x), sy(0, L.y1 - 1.25) + 6.5); textStyle(NORMAL);
+    const salidas = Object.values(g.salidas);
+    const hueco = salidas.length > 1 ? ((L.x1 - L.x0) / (salidas.length + 1)) * ESC - 6 : 200;
+    textSize(8.5); textStyle(BOLD);
+    let rotulo = (s.label.length > 14 ? "SALIDA " + s.letra : s.label.toUpperCase()) + " ➜";
+    if (textWidth(rotulo) + 10 > hueco) rotulo = "SALIDA " + s.letra + " ➜";
+    if (textWidth(rotulo) + 10 > hueco) rotulo = s.letra + " ➜";
+    const wr = textWidth(rotulo) + 10;
+    noStroke(); fill(colorSalida(s)); rect(sx(s.x) - wr / 2, sy(0, L.y1 - 1.25), wr, 13, 3);
+    fill("#1a1205"); textAlign(CENTER, CENTER);
+    text(rotulo, sx(s.x), sy(0, L.y1 - 1.25) + 6.5); textStyle(NORMAL);
     stroke(C.muroTenue); strokeWeight(1); noFill();
   }
   // columnas
   noStroke(); fill(C.muro);
-  for (const xx of [0, 7.5, 15, 21, 28.5, 36]) for (const yy of [0, 7, yS]) {
-    if (f === 0 && yy === yS && xx > PLANO.LOBBY.x0 && xx < PLANO.LOBBY.x1) continue;
+  for (const xx of g.muros) for (const yy of [0, 7, yS]) {
+    if (f === 0 && yy === yS && xx > L.x0 && xx < L.x1) continue;
     rect(sx(xx) - 4, sy(f, yy) - 4, 8, 8);
   }
 }
@@ -315,7 +350,7 @@ function dibujarRutas(f, fase) {
   drawingContext.setLineDash([5, 6]);
   for (const r of rutasDibujo) {
     if (r.f !== f) continue;
-    const col = color(C[r.col]); col.setAlpha(a); stroke(col);
+    const col = color(r.col); col.setAlpha(a); stroke(col);
     beginShape();
     for (const p of r.pts) vertex(sx(p.x), sy(f, p.y));
     endShape();
@@ -349,7 +384,7 @@ function colorAgente(a) {
   if (a.estado === "sinruta" || a.atrapado || a.estado === "atrapado") return color(C.mal);
   if (a.estado === "sentado") return SIM.S.asignacion[a.aula] ? color("#7d8db0") : color("#b0707a");
   const r = a.ruta, s = r && PLANO.geo.salidas[r[r.length - 1]];
-  return color(s ? C[s.letra] : C.A);
+  return color(colorSalida(s));
 }
 
 function dibujarPersonas(f, fase) {
@@ -390,11 +425,14 @@ function dibujarEtiquetasAulas(f) {
     const dentro = SIM.S.agentes.filter((p) => p.aula === +id && !p.salioAula).length;
     const est = estadoAula(+id);
     noStroke(); fill(C.tx); textSize(11); textStyle(BOLD); textAlign(LEFT, CENTER);
-    text(a.label, sx(a.x0 + 0.35), sy(f, 1.15)); textStyle(NORMAL);
-    textAlign(RIGHT, CENTER); textSize(10);
-    if (est === "sinruta") { fill(C.mal); text("⚠ SIN RUTA · " + dentro, sx(a.x1 - 0.3), sy(f, 1.15)); }
-    else if (est === "vacia") { fill(C.bien); text("✓ vacía", sx(a.x1 - 0.3), sy(f, 1.15)); }
-    else { fill(C.tx2); text(dentro + "/" + total, sx(a.x1 - 0.3), sy(f, 1.15)); }
+    text(a.label, sx(a.x0 + 0.35), sy(f, 1.15));
+    const wNom = textWidth(a.label); textStyle(NORMAL);
+    textSize(10);
+    const estado = est === "sinruta" ? "⚠ SIN RUTA · " + dentro : est === "vacia" ? "✓ vacía" : dentro + "/" + total;
+    fill(est === "sinruta" ? C.mal : est === "vacia" ? C.bien : C.tx2);
+    const cabe = wNom + textWidth(estado) + 14 < (a.x1 - a.x0 - 0.65) * ESC;
+    textAlign(RIGHT, CENTER);
+    text(estado, sx(a.x1 - 0.3), sy(f, cabe ? 1.15 : 1.95));
   }
 }
 
@@ -410,9 +448,10 @@ function dibujarAlerta() {
   const p = 0.5 + 0.5 * Math.sin(frameCount * 0.3);
   noStroke(); fill(255, 40, 60, 25 + 30 * p); rect(0, 0, COLX - 10, H);
   if (Math.random() < 0.08) { fill(0, 0, 0, 90); rect(0, 0, COLX - 10, H); }   // parpadeo de luces
-  fill(170, 20, 35, 230); rect(sx(9), 2, 18 * ESC, 26, 6);
+  const cx = Math.min(sx(PLANO.geo.ANCHO / 2), (COLX - 10) / 2 + 20);
+  fill(170, 20, 35, 230); rect(cx - 250, 2, 500, 26, 6);
   fill(255); textSize(14); textStyle(BOLD); textAlign(CENTER, CENTER);
-  text("⚠ SISMO EN CURSO — AGÁCHATE, CÚBRETE Y SUJÉTATE", sx(18), 15); textStyle(NORMAL);
+  text("⚠ SISMO EN CURSO — AGÁCHATE, CÚBRETE Y SUJÉTATE", cx, 15); textStyle(NORMAL);
 }
 
 function gestionarSirena(fase) {
@@ -446,22 +485,23 @@ function dibujarColumna(fase) {
   text("CORTE DEL EDIFICIO", x + 12, 34); textStyle(NORMAL);
   // corte: personas por piso
   const total = SIM.S.agentes.length || 1;
-  const pisos = [2, 1, 0];
+  const pisos = PLANO.geo.pisos;
+  const paso = Math.min(58, 174 / pisos.length), alto = paso - 16;
   pisos.forEach((f, k) => {
-    const y = 52 + k * 58;
+    const y = 52 + k * paso;
     const n = SIM.S.agentes.filter((a) => !a.done && a.f === f).length;
     const n0 = SIM.S.agentes.filter((a) => a.f === f && a.estado === "sentado").length;
-    stroke(C.muroTenue); strokeWeight(2); line(x + 12, y + 44, x + w - 12, y + 44);
-    noStroke(); fill("#16213a"); rect(x + 12, y, w - 24, 42, 4);
-    const fr = n / Math.max(1, total / 3);
-    fill(n > 0 ? "#3b5ea8" : "#1f4434"); rect(x + 12, y, Math.min(w - 24, (w - 24) * fr), 42, 4);
+    stroke(C.muroTenue); strokeWeight(2); line(x + 12, y + alto + 2, x + w - 12, y + alto + 2);
+    noStroke(); fill("#16213a"); rect(x + 12, y, w - 24, alto, 4);
+    const fr = n / Math.max(1, total / pisos.length);
+    fill(n > 0 ? "#3b5ea8" : "#1f4434"); rect(x + 12, y, Math.min(w - 24, (w - 24) * fr), alto, 4);
     fill(C.tx); textSize(11); textStyle(BOLD); textAlign(LEFT, CENTER);
-    text(f === 0 ? "Planta baja" : "Piso " + f, x + 20, y + 14); textStyle(NORMAL);
-    fill(C.tx2); textSize(10); text(n0 ? n0 + " aún en aulas" : n ? "en movimiento" : "desalojado", x + 20, y + 30);
-    fill(C.tx); textSize(20); textStyle(BOLD); textAlign(RIGHT, CENTER);
-    text(n, x + w - 20, y + 21); textStyle(NORMAL);
+    text(f === 0 ? "Planta baja" : "Piso " + f, x + 20, y + alto * 0.33); textStyle(NORMAL);
+    if (alto > 28) { fill(C.tx2); textSize(10); text(n0 ? n0 + " aún en aulas" : n ? "en movimiento" : "desalojado", x + 20, y + alto * 0.72); }
+    fill(C.tx); textSize(alto > 28 ? 20 : 14); textStyle(BOLD); textAlign(RIGHT, CENTER);
+    text(n, x + w - 20, y + alto / 2); textStyle(NORMAL);
   });
-  const yOut = 52 + 3 * 58;
+  const yOut = 52 + pisos.length * paso;
   fill(C.ext); rect(x + 12, yOut, w - 24, 34, 4);
   fill(C.bien); textSize(11); textStyle(BOLD); textAlign(LEFT, CENTER);
   text("Afuera (a salvo)", x + 20, yOut + 17);
@@ -489,7 +529,9 @@ function dibujarGrafico(x, y, w, h, fase) {
   const ref = (t, col, lab, dy) => {
     stroke(col); strokeWeight(1.3); drawingContext.setLineDash([4, 4]);
     line(px(t), y + 8, px(t), y + h - 22); drawingContext.setLineDash([]);
-    noStroke(); fill(col); textSize(9); textAlign(LEFT, TOP); text(lab, px(t) + 3, y + 8 + dy);
+    noStroke(); fill(col); textSize(9);
+    const izq = px(t) + 3 + textWidth(lab) > x + w - 4;
+    textAlign(izq ? RIGHT : LEFT, TOP); text(lab, px(t) + (izq ? -3 : 3), y + 8 + dy);
   };
   ref(VERA.SFPE.T_MAX, C.mal, "180 s ref.", 0);
   ref(SIM.S.estimado + SIM.T_SISMO, C.estimado, "VDM++ " + Math.round(SIM.S.estimado) + " s", 12);
@@ -511,11 +553,13 @@ function dibujarLeyenda(x, y, w) {
     noStroke(); fill(col); circle(x + 8, yy + 6, 10);
     fill(C.tx); textSize(10.5); textAlign(LEFT, CENTER); text(txt, x + 20, yy + 6);
   };
-  fila(0, C.A, "va hacia la Salida A");
-  fila(1, C.B, "va hacia la Salida B");
-  fila(2, "#7d8db0", "en su aula (protegido / esperando)");
-  fila(3, C.mal, "sin ruta segura: espera rescate");
-  const yy = y + 6 + 4 * 18;
+  const sal = Object.values(PLANO.geo.salidas).sort((a, b) => a.orden - b.orden);
+  let k = 0;
+  if (sal.length <= 3) sal.forEach((s) => fila(k++, colorSalida(s), "va hacia " + s.label));
+  else fila(k++, colorSalida(sal[0]), "va hacia una salida (un color por salida)");
+  fila(k++, "#7d8db0", "en su aula (protegido / esperando)");
+  fila(k++, C.mal, "sin ruta segura: espera rescate");
+  const yy = y + 6 + k * 18;
   fill(C.tx2); textSize(10); textAlign(LEFT, CENTER);
   text("Capacidad A.130 usada:", x, yy + 6);
   for (let i = 0; i < 60; i++) {
@@ -539,6 +583,8 @@ function dibujarResumen(x, y, w, fase) {
   text("desde la alerta (incluye " + SIM.T_SISMO + " s de sismo" + (reaccion ? " y reacción" : "") + ")", x + 10, y + 54);
   text("Movimiento: " + Math.round(mov) + " s · VDM++ estima " + Math.round(SIM.S.estimado) + " s", x + 10, y + 70);
   const ex = SIM.S.tFin - VERA.SFPE.T_MAX;
+  const quedan = SIM.S.agentes.length - SIM.S.evacuadas;
+  if (!ok) { fill(C.mal); text(quedan + " personas siguen dentro esperando rescate", x + 10, y + 86); return; }
   fill(ex > 0 ? C.mal : C.bien);
   text(ex > 0 ? Math.round(ex) + " s por encima de la referencia (180 s)" : Math.round(-ex) + " s por debajo de la referencia (180 s)", x + 10, y + 86);
 }
@@ -562,7 +608,7 @@ function dibujarTooltip(z) {
 
 // ---------- interacción ----------
 function zonaEn(mx, my) {
-  for (const f of [2, 1, 0]) {
+  for (const f of PLANO.geo.pisos) {
     const x = (mx - X0) / ESC, y = (my - Y0[f]) / ESC;
     for (const z of zonas) if (z.f === f && x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1) return z;
   }
@@ -642,6 +688,12 @@ function bindUI() {
   });
   $("velocidad").oninput = (e) => { velocidad = +e.target.value; $("velVal").textContent = velocidad + "×"; };
   $("ocupacion").oninput = (e) => { ocupacion = +e.target.value; $("ocupVal").textContent = ocupacion; reiniciar(); };
+  const sel = $("selPab");
+  if (sel) {
+    sel.innerHTML = Object.values(window.PABELLONES).map((d) =>
+      `<option value="${d.clave}">${(d.meta && d.meta.pabellon) || d.clave}</option>`).join("");
+    sel.onchange = () => usarPabellon(window.PABELLONES[sel.value], []);
+  }
   $("reaccion").onchange = (e) => { reaccion = e.target.checked; reiniciar(); };
   document.querySelectorAll(".btn.esc").forEach((b) => (b.onclick = () => aplicarEscenario(b.dataset.esc)));
   const bc = $("btnCargar"), ia = $("inputArchivo");
@@ -651,50 +703,76 @@ function bindUI() {
   }
 }
 
+// Escenarios independientes de los IDs: se buscan los tramos en el grafo cargado
 function aplicarEscenario(esc) {
   Object.keys(pab.tramos).forEach((id) => pab.habilitar(+id));
   programado = null;
-  ocupacion = esc === "aforo" ? 60 : 30;
-  $("ocupacion").value = ocupacion; $("ocupVal").textContent = ocupacion;
-  if (esc === "dobleP2") { pab.bloquear(2261); pab.bloquear(2262); }
-  if (esc === "vivo") programado = { t: 45, tid: 2162 };
+  ocupacion = esc === "aforo" ? 60 : null;
+  mostrarOcupacion();
+  const esc_ = Object.values(pab.tramos).filter((t) => t.tipo === "ESCALERA");
+  if (esc === "dobleP2") {                     // piso más alto sin escaleras
+    const top = PLANO.geo.pisoMax;
+    esc_.filter((t) => pab.nodos[t.origen].piso === top).forEach((t) => pab.bloquear(t.id));
+  }
+  if (esc === "vivo") {                        // última escalera, tramo que llega a planta baja
+    const llegan = esc_.filter((t) => pab.nodos[t.destino].piso === 0).sort((a, b) => a.id - b.id);
+    if (llegan.length) programado = { t: 45, tid: llegan[llegan.length - 1].id };
+  }
   reiniciar();
 }
 
-// Carga medidas reales desde un Excel (.xlsx) o CSV subido por el usuario.
-// Mantiene la topología; solo actualiza ancho/largo y recalcula capacidad, plano y rutas.
+function mostrarOcupacion() {
+  const prom = Math.round(Object.values(ocupacionMapa()).reduce((s, v) => s + v, 0) / Math.max(1, pab.getAulas().length));
+  $("ocupacion").value = ocupacion != null ? ocupacion : prom;
+  $("ocupVal").textContent = ocupacion != null ? ocupacion : prom + " (del Excel)";
+}
+
+// Ficha del pabellón: nombre, tamaño y cuántas medidas son reales
+function mostrarFicha(d, avisos) {
+  const n = (t) => d.nodos.filter((x) => x.tipo === t).length;
+  const esc = new Set(d.nodos.filter((x) => x.tipo === "DESCANSO").map((x) => x.escalera || x.label)).size;
+  const pisos = new Set(d.nodos.map((x) => x.piso)).size;
+  const m = d.meta || {};
+  const med = m.medidos != null ? m.medidos : "?", sup = m.supuestos != null ? m.supuestos : "?";
+  $("fichaPab").innerHTML =
+    `<b>${m.pabellon || "Pabellón"}</b><br>${pisos} pisos · ${n("AULA")} aulas · ${esc} escalera${esc === 1 ? "" : "s"} · ${n("SALIDA")} salida${n("SALIDA") === 1 ? "" : "s"}` +
+    `<div class="medidas"><span class="med">${med} medidas en campo</span><span class="sup">${sup} supuestas</span></div>` +
+    (avisos.length ? `<ul class="avisos">${avisos.slice(0, 6).map((a) => `<li>${a}</li>`).join("")}</ul>` : "");
+  const sel = $("selPab");
+  if (sel && d.clave && sel.value !== d.clave) sel.value = d.clave;
+  if (typeof mostrarOcupacion === "function") mostrarOcupacion();
+}
+
+// Carga un pabellón COMPLETO desde un Excel (.xlsx) o CSV con el formato de
+// data/pabellon-PLANTILLA.xlsx (tipo, piso, nombre, ancho, largo, personas).
+// excel.js arma el grafo; el plano, las rutas y la simulación se rehacen solos.
 function cargarArchivo(f) {
   const ext = (f.name.split(".").pop() || "").toLowerCase();
-  const aplicar = (filas) => {
-    if (!filas || !filas.length) { alert("Archivo vacío."); return; }
-    const head = filas[0].map((s) => (s == null ? "" : String(s)).toLowerCase());
-    const iId = head.findIndex((h) => h.includes("elemento") || h === "id");
-    const iA = head.findIndex((h) => h.includes("ancho"));
-    const iL = head.findIndex((h) => h.includes("largo"));
-    if (iId < 0 || iA < 0 || iL < 0) { alert("No encuentro las columnas elemento_id / ancho_m / largo_m."); return; }
-    let n = 0;
-    for (let i = 1; i < filas.length; i++) {
-      const r = filas[i]; if (!r || r[iId] == null) continue;
-      const id = +r[iId], anc = +r[iA], lar = +r[iL];
-      if (!id || !anc || !lar) continue;
-      const t = DATOS.tramos.find((x) => x.id === id); if (!t) continue;
-      t.ancho = anc; t.largo = lar;
-      t.capacidad = Math.floor(anc / (t.tipo === "ESCALERA" ? 0.008 : 0.005));
-      n++;
+  const nombre = f.name.replace(/\.[^.]+$/, "");
+  const listo = (r) => {
+    r.datos.clave = "archivo:" + f.name;
+    const sel = $("selPab");
+    if (sel && ![...sel.options].some((o) => o.value === r.datos.clave)) {
+      const o = document.createElement("option"); o.value = r.datos.clave; o.textContent = "📄 " + f.name;
+      sel.appendChild(o);
     }
-    pab = new VERA.Pabellon(DATOS);
-    reiniciar();
-    alert("✓ Datos cargados: " + n + " tramos actualizados con tus medidas reales.");
+    window.PABELLONES[r.datos.clave] = r.datos;
+    usarPabellon(r.datos, r.avisos);
+    SIM.evento("Pabellón cargado desde " + f.name + ": " + r.resumen.aulas + " aulas, " + r.resumen.escaleras +
+               " escalera(s), " + r.resumen.salidas + " salida(s). " + r.resumen.medidos + " medidas en campo, " +
+               r.resumen.supuestos + " supuestas.", "bien");
+    actualizarPanel(true);
   };
+  const error = (e) => { $("fichaPab").innerHTML += `<div class="error">No se pudo leer ${f.name}: ${e.message}</div>`; };
   const r = new FileReader();
-  if (ext === "xlsx" && window.XLSX) {
+  if ((ext === "xlsx" || ext === "xls") && window.XLSX) {
     r.onload = () => {
-      const wb = XLSX.read(new Uint8Array(r.result), { type: "array" });
-      aplicar(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false }));
+      try { listo(EXCEL.leerLibro(XLSX, XLSX.read(new Uint8Array(r.result), { type: "array" }), { nombre, fuente: f.name })); }
+      catch (e) { error(e); }
     };
     r.readAsArrayBuffer(f);
   } else {
-    r.onload = () => aplicar(r.result.split(/\r?\n/).filter((l) => l && !l.trim().startsWith("#")).map((l) => l.split(",")));
+    r.onload = () => { try { listo(EXCEL.leerCSV(r.result, { nombre, fuente: f.name })); } catch (e) { error(e); } };
     r.readAsText(f);
   }
 }

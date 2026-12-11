@@ -159,7 +159,8 @@ especificación formal.
     js/sim.js         · simulación persona a persona: SFPE, compuertas, reacción, eventos
     js/datos.js       · carga de demo/data/pabellon.json
     data/pabellon.json· topología + medidas (generado del CSV)
-    gen_datos.py      · script que genera pabellon.json desde data/pabellon-medidas.csv
+    js/excel.js       · lector del Excel de pabellón (tipo, piso, nombre, ancho, largo, personas) → grafo
+    ../tools/gen_pabellon.js · genera js/datos.js y la clase VDM++ desde los Excel de data/
   ```
 - **RT04 — Separación lógica/vista:** `modelo.js` NO dibuja; `sketch.js` NO
   calcula rutas ni mueve personas (`sim.js`) ni define la geometría (`plano.js`). Así la lógica es auditable y espeja el modelo VDM++.
