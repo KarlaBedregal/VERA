@@ -134,6 +134,10 @@
       prefijo = [C, D]; desde = D; ag.retrocede = yaRetrocede;
     }
     const resto = VERA.buscarRutaPersona(pab, desde);
+    // Sin ninguna ruta: se detiene donde está y espera rescate (si no, todos
+    // caminarían hacia el tramo bloqueado y se amontonarían en un callejón);
+    // solo completa la media vuelta si ya iba por el tramo bloqueado.
+    if (!resto && !ag.retrocede) previo = [];
     ag.ruta = resto ? prefijo.concat(resto.slice(1)) : prefijo;
     ag.wp = previo.concat(resto ? PLANO.recorrido(pab, ag.ruta, prefijo.length - 1, ag.off) : []);
     ag.i = 0; ag.seg = 0;
@@ -148,7 +152,7 @@
     const dentro = S.agentes.length - S.evacuadas;
     if (dentro === 0) return "FINALIZADO";
     const activo = S.agentes.some((a) => !a.done &&
-      (a.estado === "caminando" || a.estado === "cola" ||
+      (((a.estado === "caminando" || a.estado === "cola") && !a.atrapado) ||
        (a.estado === "sentado" && S.asignacion[a.aula])));
     return activo ? "EVACUANDO" : "FINALIZADO_PARCIAL";
   }

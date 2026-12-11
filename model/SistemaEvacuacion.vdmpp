@@ -539,6 +539,28 @@ operations
   verificarTiempoMax() ==
     return tiempoEstimadoTotal() <= Tipos`T_MAX;
 
+  -- ----------------------------------------------------------
+  -- DISTANCIA HORIZONTAL (A.130 art. 26). Comprobación sobre las
+  -- rutas asignadas, como la de tiempo: depende de las medidas del
+  -- pabellón, no de la lógica del sistema.
+  -- ----------------------------------------------------------
+
+  -- Aulas cuya ruta asignada camina más de DIST_HORIZONTAL_MAX en un piso
+  public pure getAulasFueraDeDistancia: () ==> set of Tipos`NodoId
+  getAulasFueraDeDistancia() ==
+  (
+    dcl r : set of Tipos`NodoId := {};
+    for all a in set dom asignacion do
+      if asignacion(a) <> nil and
+         planif.recorridoHorizontal(asignacion(a)) > Tipos`DIST_HORIZONTAL_MAX
+      then r := r union {a};
+    return r
+  );
+
+  public pure verificarDistanciaMax: () ==> bool
+  verificarDistanciaMax() ==
+    return getAulasFueraDeDistancia() = {};
+
   -- Verifica todos los invariantes de seguridad
   public verificarTodosInvariantes: () ==> bool
   verificarTodosInvariantes() ==

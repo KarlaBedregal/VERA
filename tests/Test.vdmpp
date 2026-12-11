@@ -1,6 +1,6 @@
 -- ============================================================
 -- Test.vdmpp
--- Escenarios de prueba T1–T20 del sistema VERA.
+-- Escenarios de prueba T1–T23 del sistema VERA.
 --
 -- Marco metodológico: NIST TN 1822 (Ronchi et al., 2013)
 -- Componentes verificados:
@@ -13,6 +13,7 @@
 --   · Tiempo (SFPE)         → T14, T15, T16
 --   · Optimalidad           → T17, T18 (CCRP vs óptimo por fuerza bruta)
 --   · Flujo y grupos        → T19 (cota de flujo máximo), T20 (aulas en grupos)
+--   · Pabellón real (Excel) → T21, T22 (PabellonSistemas, generado), T23 (art. 26)
 --
 -- Cómo ejecutar en Overture:
 --   Seleccionar clase Test → Run as VDM Launch Configuration
@@ -955,6 +956,111 @@ operations
       asegurar(Optimalidad`totalGrupos(gr) = 100);
       asegurar(gr(2) = []);
       asegurar(Optimalidad`flujoMaximo(pb, ocup) = 200)
+    )
+  );
+
+-- ============================================================
+-- T21: Pabellón REAL de Sistemas (1 escalera) — generado desde
+--      data/pabellon-sistemas.xlsx con tools/gen_pabellon.js
+-- ============================================================
+--  Escenario: 30 personas por aula, sin bloqueos.
+--  Esperado : la única escalera (ancho A.130 de 1.20 m → 150 personas)
+--             no alcanza para los 240 ocupantes de los pisos 1 y 2:
+--             CCRP atiende primero el piso 2 (120) y solo cabe un aula
+--             del piso 1 (30). Las otras 3 aulas del piso 1 (90 personas)
+--             quedan SIN_RUTA. Los invariantes I1–I5 se siguen cumpliendo
+--             y el tiempo estimado supera la referencia de 180 s.
+  public T21_pabellonRealUnaEscalera: () ==> ()
+  T21_pabellonRealUnaEscalera() ==
+  (
+    dcl pb : PabellonSistemas := new PabellonSistemas();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    pb.inicializar();
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    se.activarAlerta();
+    se.asignarRutas();
+    asegurar(card pb.getSalidas() = 2);
+    asegurar(se.getAulasSinRuta() = {102, 103, 104});
+    asegurar(se.getEstadoAula(101) = <EN_TRANSITO>);
+    asegurar(forall a in set {201, 202, 203, 204} & se.getEstadoAula(a) = <EN_TRANSITO>);
+    asegurar(se.verificarTodosInvariantes());
+    asegurar(not se.verificarTiempoMax())
+  );
+
+-- ============================================================
+-- T22: Punto único de falla en el pabellón real
+-- ============================================================
+--  Escenario: durante la evacuación se bloquea la escalera (2161,
+--             piso 1 → planta baja).
+--  Esperado : TODAS las aulas de los pisos 1 y 2 quedan SIN_RUTA (no hay
+--             escalera alternativa); la planta baja sigue saliendo y el
+--             sistema mantiene I1–I5 (no inventa rutas por zona bloqueada).
+--             Contraste: en el pabellón de referencia el mismo bloqueo
+--             se resuelve con la escalera B (T2/T13).
+  public T22_puntoUnicoDeFalla: () ==> ()
+  T22_puntoUnicoDeFalla() ==
+  (
+    dcl pb : PabellonSistemas := new PabellonSistemas();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    pb.inicializar();
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, pb.ocupacionEstandar());
+    se.activarAlerta();
+    se.asignarRutas();
+    se.bloquearTramo(2161);
+    asegurar(se.getAulasSinRuta() = {101, 102, 103, 104, 201, 202, 203, 204});
+    asegurar(forall a in set {1, 2, 3, 4} & se.getEstadoAula(a) = <EN_TRANSITO>);
+    asegurar(se.verificarTodosInvariantes())
+  );
+
+-- ============================================================
+-- T23: Recorrido horizontal máximo (A.130 art. 26: 45 m)
+-- ============================================================
+--  Escenario: rutas asignadas en ambos pabellones.
+--  Esperado : la distancia que se camina en un mismo piso hasta una
+--             escalera o salida es 7 m (referencia: 1 + 6) y 16.5 m
+--             (real: puerta 1 + pasillo 15.5); ambos cumplen el límite.
+--             Un pabellón lineal con un pasillo de 50 m NO cumple.
+  public T23_recorridoHorizontal: () ==> ()
+  T23_recorridoHorizontal() ==
+  (
+    dcl ps : PabellonSistemas := new PabellonSistemas();
+    dcl pu : PabellonUNSA := new PabellonUNSA();
+    dcl pl : Planificador;
+    dcl se : SistemaEvacuacion;
+    ps.inicializar();
+    pl := new Planificador(ps);
+    se := new SistemaEvacuacion(ps, pl, ps.ocupacionEstandar());
+    se.activarAlerta();
+    se.asignarRutas();
+    asegurar(pl.recorridoHorizontal(se.getAsignacion(201)) = 16.5);
+    asegurar(pl.recorridoHorizontal(se.getAsignacion(1)) = 11);
+    asegurar(se.verificarDistanciaMax());
+
+    pu.inicializar();
+    pl := new Planificador(pu);
+    se := new SistemaEvacuacion(pu, pl, pu.ocupacionEstandar());
+    se.activarAlerta();
+    se.asignarRutas();
+    asegurar(pl.recorridoHorizontal(se.getAsignacion(201)) = 7);
+    asegurar(se.verificarDistanciaMax());
+
+    -- pasillo de 50 m: excede los 45 m del art. 26
+    (
+      dcl pb : Pabellon := pabellonLineal(1.00);
+      dcl pl2 : Planificador;
+      dcl se2 : SistemaEvacuacion;
+      pb.agregarNodo(mk_Tipos`Nodo(7, <AULA>, 0));
+      pb.agregarTramo(mk_Tipos`Tramo(70, 7, 3, <PASILLO>, 2.40, 50.0, <HABILITADO>));
+      pl2 := new Planificador(pb);
+      se2 := new SistemaEvacuacion(pb, pl2, {1 |-> 10, 7 |-> 10});
+      se2.activarAlerta();
+      se2.asignarRutas();
+      asegurar(se2.getAulasFueraDeDistancia() = {7});
+      asegurar(not se2.verificarDistanciaMax())
     )
   );
 
