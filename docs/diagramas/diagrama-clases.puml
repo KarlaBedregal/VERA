@@ -4,6 +4,9 @@
 ' UNSA 2026-B
 ' Render:  plantuml diagrama-clases.puml   (genera PNG)
 '          o extension PlantUML de VS Code
+'
+' Visibilidad:  + public   # protected   - private
+' Las variables de instancia son `protected` en VDM++ (#).
 ' ============================================================
 title VERA — Diagrama de Clases (VDM++)
 
@@ -24,6 +27,11 @@ class Tipos <<utilidad/tipos>> {
   +capacidad(t : Tramo) : nat1
   +capacidadResidual(t, carga) : nat
   +capacidadPorAncho(tipo, ancho) : nat1
+  __ tiempo (SFPE) __
+  +K_HORIZONTAL, K_ESCALERA, FSM_*, T_MAX = 180 s
+  +velocidad(tipo) : real
+  +tiempoCaminata(t) : real
+  +flujoTramo(t) : real
 }
 
 note bottom of Tipos
@@ -33,21 +41,26 @@ note bottom of Tipos
 end note
 
 class Pabellon {
-  -nodos : map NodoId to Nodo
-  -tramos : map TramoId to Tramo
+  #nodos : map NodoId to Nodo
+  #tramos : map TramoId to Tramo
   __ operaciones __
   +agregarNodo(n : Nodo)
   +agregarTramo(t : Tramo)
   +bloquearTramo(tid)
   +habilitarTramo(tid)
+  __ consultas (pure) __
+  +getNodos() / getTramos()
   +getSalidas() : set of NodoId
   +getAulas() : set of NodoId
   +getTramosDesde(nid) : set of Tramo
+  +getTramosHabilitadosDesde(nid) : set of Tramo
   +getTramoEntre(o, d) : [Tramo]
   +getAulasPorPiso(piso) : set of NodoId
+  +cantidadNodos() / cantidadTramos() ...
   __ invariantes __
   I-P1 : los extremos de cada tramo existen
   I-P2 : existe al menos una SALIDA
+  id = clave en nodos y tramos
 }
 
 class PabellonUNSA {
@@ -56,35 +69,53 @@ class PabellonUNSA {
 }
 
 class Planificador {
-  -pabellon : Pabellon
-  -carga : map TramoId to nat
+  #pabellon : Pabellon
+  #carga : map TramoId to nat
   __ operaciones __
   +buscarRuta(origen, personas) : [Ruta]
+  +buscarRutaDijkstra(origen, personas) : [Ruta]
   +asignarTodas(ocupacion) : map NodoId to [Ruta]
+  +asignarPorGrupos(ocupacion) : map NodoId to seq of (Ruta * nat1)
   +reasignarRuta(aula, ruta, personas) : [Ruta]
-  +reservarCapacidad(ruta, personas)
   +liberarCapacidad(ruta, personas)
+  -reservarCapacidad(ruta, personas)
+  -reconstruirRuta(previo, origen, destino) : Ruta
+  +getCarga() / getCargaTramo(tid) : nat
+  +getCapacidadResidual(tid) : nat
+  +reiniciarCarga()
+  +tiempoEstimadoRuta(ruta) : real
   __ funciones puras __
   +esRutaValida(...) : bool
   +rutaUsaTramo(ruta, tid, tramos) : bool
 }
 
 class SistemaEvacuacion {
-  -estado : EstadoSist
-  -asignacion : map NodoId to [Ruta]
-  -estadoAula : map NodoId to EstadoAula
-  -ocupacion : map NodoId to nat
-  -pabellon : Pabellon
-  -planif : Planificador
+  #estado : EstadoSist
+  #asignacion : map NodoId to [Ruta]
+  #estadoAula : map NodoId to EstadoAula
+  #ocupacion : map NodoId to nat
+  #evacuadas : map NodoId to (Ruta * nat)
+  #pabellon : Pabellon
+  #planif : Planificador
   __ ciclo de vida __
   +activarAlerta()
   +asignarRutas()
   +bloquearTramo(tid)
   +confirmarEvacuada(a)
   +finalizarEvacuacion()
+  +finalizarParcial()
+  __ consultas __
+  +getEstado() / getEstadoAula(a) / getOcupacion(a)
+  +getAulasPendientes() / SinRuta() / EnTransito() / Evacuadas()
   __ verificacion __
   +verificarI1() .. verificarI5() : bool
-  __ invariantes I1-I5 __
+  +verificarTodosInvariantes() : bool
+  +verificarCargaConsistente() : bool
+  __ tiempo __
+  +tiempoAula(a) / tiempoEstimadoTotal() : real
+  +verificarTiempoMax() : bool
+  +getAulasFueraDeTiempo() : set of NodoId
+  __ invariantes I1-I5 (I4, I5 como inv) __
 }
 
 class GeneradorPabellon {
@@ -93,6 +124,20 @@ class GeneradorPabellon {
 }
 
 PabellonUNSA --|> Pabellon
+class Optimalidad {
+  .. funciones ..
+  + caminos(n, vis, tramos, salidas) : set of Ruta
+  + esFactible(asig, ocup, tramos, salidas) : bool
+  + personasConRuta(asig, ocup) : nat
+  + esFactibleGrupos(grupos, ocup, tramos, salidas) : bool
+  + totalGrupos(grupos) : nat
+  + optima(ocup, tramos, salidas) : Asignacion  «implícita»
+  .. operaciones ..
+  + {static} optimoFuerzaBruta(p, ocup) : Asignacion
+  + {static} brecha(p, ocup, asig) : nat
+  + {static} flujoMaximo(p, ocup) : nat  «Edmonds-Karp»
+}
+
 Planificador "1" o--> "1" Pabellon
 SistemaEvacuacion "1" o--> "1" Pabellon
 SistemaEvacuacion "1" o--> "1" Planificador
@@ -100,5 +145,7 @@ GeneradorPabellon ..> Pabellon : «crea»
 Pabellon ..> Tipos : «usa»
 Planificador ..> Tipos : «usa»
 SistemaEvacuacion ..> Tipos : «usa»
+Optimalidad ..> Pabellon : «usa»
+Optimalidad ..> Tipos : «usa»
 
 @enduml

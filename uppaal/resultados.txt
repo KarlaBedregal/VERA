@@ -1,0 +1,338 @@
+# VERA - Resultados de model checking
+# Herramienta: UPPAAL 5.0.0 (verifyta), 2026-12-09
+# Automatas temporizados (reloj global t). Capacidad A.130 = TOTAL servido (art. 22).
+# Escenarios de aforo: normal (60) y excedido (80).
+# Regenerar desde uppaal/:
+#   verifyta -q -s VERA.xml consultas.q
+#   verifyta -q -s -t1 VERA.xml consultas_tiempo.q
+#   verifyta -q -s -t1 VERA_sin_guarda.xml consultas_error.q
+
+================ VERA.xml + consultas.q (P1-P12 DEBEN cumplirse; P13/P14 dan valores) ================
+
+Verifying formula 1 at consultas.q:17
+ -- Formula is satisfied.
+
+Verifying formula 2 at consultas.q:24
+ -- Formula is satisfied.
+
+Verifying formula 3 at consultas.q:32
+ -- Formula is satisfied.
+
+Verifying formula 4 at consultas.q:38
+ -- Formula is satisfied.
+
+Verifying formula 5 at consultas.q:44
+ -- Formula is satisfied.
+
+Verifying formula 6 at consultas.q:50
+ -- Formula is satisfied.
+
+Verifying formula 7 at consultas.q:55
+ -- Formula is satisfied.
+
+Verifying formula 8 at consultas.q:62
+ -- Formula is satisfied.
+
+Verifying formula 9 at consultas.q:68
+ -- Formula is satisfied.
+
+Verifying formula 10 at consultas.q:74
+ -- Formula is satisfied.
+
+Verifying formula 11 at consultas.q:81
+ -- Formula is satisfied.
+
+Verifying formula 12 at consultas.q:87
+ -- Formula is satisfied.
+
+Verifying formula 13 at consultas.q:91
+ -- Formula is satisfied.
+sup: 363:
+t <= 363
+
+
+Verifying formula 14 at consultas.q:95
+ -- Formula is satisfied.
+inf: 141:
+t >= 141
+
+
+================ VERA.xml + consultas_tiempo.q (T1-T3 valores; T4 se cumple; T5 NO: hallazgo) ================
+
+Verifying formula 1 at consultas_tiempo.q:17
+ -- Formula is satisfied.
+sup: 275:
+t <= 275
+
+
+Verifying formula 2 at consultas_tiempo.q:22
+ -- Formula is satisfied.
+inf: 141:
+t >= 141
+
+
+Verifying formula 3 at consultas_tiempo.q:26
+ -- Formula is satisfied.
+sup: 363:
+t <= 363
+
+
+Verifying formula 4 at consultas_tiempo.q:30
+ -- Formula is satisfied.
+ -- Showing witness trace:
+
+State:
+( sistema.INACTIVO entorno.Inicio cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Inicio->entorno.Aforo { 1, tau, OCUP := OCUP_NORMAL, tEscMin := T_ESC_MIN_N, tEscMax := T_ESC_MAX_N, tSalMin := T_SAL_MIN_N, tSalMax := T_SAL_MAX_N }
+
+State:
+( sistema.INACTIVO entorno.Aforo cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Aforo->entorno.Decidido { 1, tau, 1 }
+
+State:
+( sistema.INACTIVO entorno.Decidido cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Decidido->entorno.AlertaEnviada { 1, alerta!, 1 }
+  sistema.INACTIVO->sistema.ALERTA { 1, alerta?, t := 0 }
+
+State:
+( sistema.ALERTA entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  sistema.ALERTA->sistema.EVACUANDO { 1, tau, evacuando := true }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A1.Pendiente->A1.EnEscalera { evacuando && !esc_bloqueada && carga_esc + OCUP <= CAP_ESC, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.Pendiente )
+OCUP=60 carga_esc=60 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A2.Pendiente->A2.EnEscalera { evacuando && !esc_bloqueada && carga_esc + OCUP <= CAP_ESC, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.EnEscalera )
+OCUP=60 carga_esc=120 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Delay: 73
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.EnEscalera )
+OCUP=60 carga_esc=120 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=73 A1.x=73 A2.x=73
+
+Transition:
+  A1.EnEscalera->A1.Saliendo { carga_sal + OCUP <= CAP_SAL && x >= tEscMin, tau, carga_sal += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Saliendo A2.EnEscalera )
+OCUP=60 carga_esc=120 carga_sal=60 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=73 A1.x=0 A2.x=73
+
+Transition:
+  A2.EnEscalera->A2.Saliendo { carga_sal + OCUP <= CAP_SAL && x >= tEscMin, tau, carga_sal += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Saliendo A2.Saliendo )
+OCUP=60 carga_esc=120 carga_sal=120 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=73 A1.x=0 A2.x=0
+
+Delay: 68
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Saliendo A2.Saliendo )
+OCUP=60 carga_esc=120 carga_sal=120 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=141 A1.x=68 A2.x=68
+
+Transition:
+  A1.Saliendo->A1.Evacuada { x >= tSalMin, tau, evacuadas++ }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Evacuada A2.Saliendo )
+OCUP=60 carga_esc=120 carga_sal=120 evacuadas=1 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=141 A1.x=68 A2.x=68
+
+Transition:
+  A2.Saliendo->A2.Evacuada { x >= tSalMin, tau, evacuadas++ }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Evacuada A2.Evacuada )
+OCUP=60 carga_esc=120 carga_sal=120 evacuadas=2 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=141 A1.x=68 A2.x=68
+
+Transition:
+  cierre.Listo->cierre.Listo { 1, cerrar!, 1 }
+  sistema.EVACUANDO->sistema.FINALIZADO { evacuadas == N_AULAS, cerrar?, evacuando := false }
+
+State:
+( sistema.FINALIZADO entorno.AlertaEnviada cierre.Listo A1.Evacuada A2.Evacuada )
+OCUP=60 carga_esc=120 carga_sal=120 evacuadas=2 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=141 A1.x=68 A2.x=68
+
+Verifying formula 5 at consultas_tiempo.q:37
+ -- Formula is NOT satisfied.
+ -- Showing witness trace:
+
+State:
+( sistema.INACTIVO entorno.Inicio cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Inicio->entorno.Aforo { 1, tau, OCUP := OCUP_EXCEDIDO, tEscMin := T_ESC_MIN_E, tEscMax := T_ESC_MAX_E, tSalMin := T_SAL_MIN_E, tSalMax := T_SAL_MAX_E }
+
+State:
+( sistema.INACTIVO entorno.Aforo cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Aforo->entorno.Decidido { 1, tau, 1 }
+
+State:
+( sistema.INACTIVO entorno.Decidido cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Decidido->entorno.AlertaEnviada { 1, alerta!, 1 }
+  sistema.INACTIVO->sistema.ALERTA { 1, alerta?, t := 0 }
+
+State:
+( sistema.ALERTA entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  sistema.ALERTA->sistema.EVACUANDO { 1, tau, evacuando := true }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A1.Pendiente->A1.EnEscalera { evacuando && !esc_bloqueada && carga_esc + OCUP <= CAP_ESC, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.Pendiente )
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A2.Pendiente->A2.SinRuta { evacuando && (esc_bloqueada || carga_esc + OCUP > CAP_ESC), tau, sin_ruta++ }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.SinRuta )
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=1 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Delay: 181
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.SinRuta )
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=1 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=181 A1.x=181 A2.x=181
+
+================ VERA_sin_guarda.xml + consultas_error.q (P1 DEBE fallar) ================
+
+Verifying formula 1 at consultas_error.q:18
+ -- Formula is NOT satisfied.
+ -- Showing witness trace:
+
+State:
+( sistema.INACTIVO entorno.Inicio cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Inicio->entorno.Aforo { 1, tau, OCUP := OCUP_EXCEDIDO, tEscMin := T_ESC_MIN_E, tEscMax := T_ESC_MAX_E, tSalMin := T_SAL_MIN_E, tSalMax := T_SAL_MAX_E }
+
+State:
+( sistema.INACTIVO entorno.Aforo cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Aforo->entorno.Decidido { 1, tau, 1 }
+
+State:
+( sistema.INACTIVO entorno.Decidido cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Decidido->entorno.AlertaEnviada { 1, alerta!, 1 }
+  sistema.INACTIVO->sistema.ALERTA { 1, alerta?, t := 0 }
+
+State:
+( sistema.ALERTA entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  sistema.ALERTA->sistema.EVACUANDO { 1, tau, evacuando := true }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A1.Pendiente->A1.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.Pendiente )
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A2.Pendiente->A2.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.EnEscalera )
+OCUP=80 carga_esc=160 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Verifying formula 2 at consultas_error.q:22
+ -- Formula is satisfied.
+ -- Showing witness trace:
+
+State:
+( sistema.INACTIVO entorno.Inicio cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=60 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=73 tEscMax=140 tSalMin=68 tSalMax=135 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Inicio->entorno.Aforo { 1, tau, OCUP := OCUP_EXCEDIDO, tEscMin := T_ESC_MIN_E, tEscMax := T_ESC_MAX_E, tSalMin := T_SAL_MIN_E, tSalMax := T_SAL_MAX_E }
+
+State:
+( sistema.INACTIVO entorno.Aforo cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Aforo->entorno.Decidido { 1, tau, 1 }
+
+State:
+( sistema.INACTIVO entorno.Decidido cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  entorno.Decidido->entorno.AlertaEnviada { 1, alerta!, 1 }
+  sistema.INACTIVO->sistema.ALERTA { 1, alerta?, t := 0 }
+
+State:
+( sistema.ALERTA entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=0 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  sistema.ALERTA->sistema.EVACUANDO { 1, tau, evacuando := true }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.Pendiente A2.Pendiente )
+OCUP=80 carga_esc=0 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A1.Pendiente->A1.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.Pendiente )
+OCUP=80 carga_esc=80 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0
+
+Transition:
+  A2.Pendiente->A2.EnEscalera { evacuando && !esc_bloqueada, tau, carga_esc += OCUP, x := 0 }
+
+State:
+( sistema.EVACUANDO entorno.AlertaEnviada cierre.Listo A1.EnEscalera A2.EnEscalera )
+OCUP=80 carga_esc=160 carga_sal=0 evacuadas=0 sin_ruta=0 evacuando=1 esc_bloqueada=0 tEscMin=95 tEscMax=184 tSalMin=90 tSalMax=179 t=0 A1.x=0 A2.x=0

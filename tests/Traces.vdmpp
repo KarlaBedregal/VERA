@@ -2,22 +2,36 @@
 -- Traces.vdmpp
 -- Pruebas combinatorias (Combinatorial Testing) del sistema VERA.
 --
--- Objetivo: generar y verificar exhaustivamente todas las
--- combinaciones de acciones relevantes del ciclo de evacuación.
--- El intérprete Overture ejecuta cada secuencia y comprueba que
--- no se violan precondiciones ni postcondiciones.
+-- Objetivo: generar automáticamente muchas secuencias de acciones
+-- del ciclo de evacuación (en órdenes que nadie escribiría a mano)
+-- y comprobar que en TODAS se cumplen las pre/postcondiciones, los
+-- invariantes de estado (I4, I5) y, tras CADA paso, I1–I5 más la
+-- conservación de carga.
 --
 -- Pabellón de prueba (mínimo para CT manejable):
---   2 pisos, 2 aulas/piso, 1 escalera, 2 salidas.
---   Tramos de escalera: TE1 (piso 1 → piso 0).
---   Tramos de salida  : TS1, TS2.
---   Total tramos relevantes para bloqueo: 3.
+--   GeneradorPabellon.generar(2): 2 pisos, 2 aulas/piso,
+--   1 escalera, 2 salidas, 8 tramos.
 --
--- Trazas definidas:
---   TC1: FlujoNominal    — activar → asignar → confirmar → finalizar
---   TC2: BloqueoEscalera — bloquear la escalera en cualquier momento
---   TC3: BloqueoSalida   — bloquear una de las dos salidas
---   TC4: BloqueoDoble    — bloquear escalera + una salida (orden)
+-- Trazas definidas (≈ 645 casos en total):
+--   TC1: FlujoNominal    — activar → asignar → confirmar planta baja   (1)
+--   TC2: BloqueoEscalera — bloquear la escalera tras asignar           (1)
+--   TC3: BloqueoSalida   — bloquear una de las dos salidas             (2)
+--   TC4: BloqueoDoble    — escalera + una salida                       (2)
+--   TC5: Combinatoria    — 1 a 3 acciones entre 7 posibles (bloquear
+--                          escalera/salidas, confirmar cualquier aula)
+--                          en cualquier orden: 7 + 49 + 343 = 399
+--   TC6: CierreSiempre   — 1 o 2 bloqueos de CUALQUIER tramo (8 + 64 = 72);
+--                          tras evacuar a todos los que tienen ruta, el
+--                          sistema SIEMPRE llega a FINALIZADO o
+--                          FINALIZADO_PARCIAL (equivale a P4 de UPPAAL)
+--   TC7: Optimalidad     — 3 aforos × 1–2 bloqueos (3 × (7 + 49) = 168):
+--                          CCRP <= óptimo <= flujo máximo, y la
+--                          asignación por grupos es factible y no
+--                          supera el flujo máximo
+--
+-- Cómo ejecutar (VS Code / Overture): panel "Combinatorial Testing"
+-- → clase Traces → ejecutar todas. Por consola (VDMJ):
+--   runtrace Traces`TC5_Combinatoria
 --
 -- Responsable: C5   Revisor: C3
 -- VERA · UNSA 2026-B
@@ -26,8 +40,8 @@ class Traces
 
 -- ============================================================
 -- VARIABLES DE INSTANCIA
--- El constructor inicializa un pabellón mínimo de 2 pisos
--- para que el espacio de combinaciones sea manejable.
+-- El intérprete crea un objeto Traces NUEVO para cada caso, así
+-- que cada secuencia empieza desde un pabellón recién generado.
 -- ============================================================
 instance variables
 
@@ -44,7 +58,8 @@ operations
   --
   -- Estructura (nodos):
   --   Piso 1: AulaA(11), AulaB(12), Pasillo(15), Descanso(16)
-  --   Piso 0: AulaA(1),  AulaB(2),  Pasillo(5),  S1(91), S2(92)
+  --   Piso 0: AulaA(1),  AulaB(2),  Pasillo(5),  S1(111), S2(112)
+  --   (salidas = nPisos*10 + 91/92, con nPisos = 2)
   --
   -- Tramos de prueba:
   --   T10011: AulaA_p1 → Pasillo_p1  (PUERTA 1.00m)
@@ -67,33 +82,135 @@ operations
   );
 
 -- ============================================================
+-- COMPROBACIÓN DE INVARIANTES (tras cada paso de una traza)
+-- ============================================================
+
+  -- Falla (error) si se viola I1–I5 o la conservación de carga, o si
+  -- el tiempo estimado no está definido (negativo o división por 0).
+  -- El CT reporta el caso como FAILED indicando la secuencia exacta.
+  private comprobar: () ==> ()
+  comprobar() ==
+    if not (se.verificarTodosInvariantes() and
+            se.verificarCargaConsistente() and
+            se.tiempoEstimadoTotal() >= 0)
+    then error;
+
+-- Compara la asignación actual (CCRP) con el ÓPTIMO por fuerza
+-- bruta: falla si la de CCRP no es factible o si (absurdo) lleva a
+-- más personas que el óptimo. Una brecha > 0 NO falla: es la
+-- limitación conocida de la heurística voraz (ver T18 en Test).
+-- También exige óptimo <= flujo máximo, y que la asignación por
+-- grupos (con un planificador nuevo, sin carga) sea factible y no
+-- supere el flujo máximo.
+  public compararConOptimo: () ==> ()
+  compararConOptimo() ==
+  (
+    dcl ocup : map Tipos`NodoId to nat :=
+      {a |-> se.getOcupacion(a) | a in set pb.getAulas()};
+    dcl asig : Optimalidad`Asignacion := se.getTodasAsignaciones();
+    dcl opt  : Optimalidad`Asignacion := Optimalidad`optimoFuerzaBruta(pb, ocup);
+    dcl fl   : nat := Optimalidad`flujoMaximo(pb, ocup);
+    dcl plg  : Planificador := new Planificador(pb);
+    dcl gr   : Optimalidad`Grupos := plg.asignarPorGrupos(ocup);
+    if not (Optimalidad`esFactible(asig, ocup, pb.getTramos(), pb.getSalidas()) and
+            Optimalidad`personasConRuta(asig, ocup) <=
+            Optimalidad`personasConRuta(opt, ocup) and
+            Optimalidad`personasConRuta(opt, ocup) <= fl and
+            Optimalidad`esFactibleGrupos(gr, ocup, pb.getTramos(), pb.getSalidas()) and
+            Optimalidad`totalGrupos(gr) <= fl)
+    then error;
+    comprobar()
+  );
+
+-- Reinicia el escenario con `n` personas por aula (pabellón nuevo,
+-- sin bloqueos): permite aforos en los que la capacidad sí limita.
+  public prepararAforo: nat ==> ()
+  prepararAforo(n) ==
+  (
+    dcl gen : GeneradorPabellon := new GeneradorPabellon();
+    pb := gen.generar(2);
+    pl := new Planificador(pb);
+    se := new SistemaEvacuacion(pb, pl, {a |-> n | a in set pb.getAulas()})
+  );
+
+-- ============================================================
 -- OPERACIONES AUXILIARES PARA LAS TRAZAS
--- (Wrappers con precondiciones laxas para uso en CT)
+-- Wrappers con precondiciones laxas: actúan solo si la acción es
+-- posible en el estado actual (si no, no hacen nada) y SIEMPRE
+-- comprueban los invariantes después.
 -- ============================================================
 
   -- Confirma la evacuación de un aula solo si está EN_TRANSITO
   public confirmarSiPosible: Tipos`NodoId ==> ()
   confirmarSiPosible(a) ==
+  (
     if a in set pb.getAulas() and
        se.getEstadoAula(a) = <EN_TRANSITO>
     then se.confirmarEvacuada(a);
+    comprobar()
+  );
 
   -- Bloquea un tramo solo si está HABILITADO y el sistema EVACUANDO
   public bloquearSiPosible: Tipos`TramoId ==> ()
   bloquearSiPosible(tid) ==
+  (
     if tid in set dom pb.getTramos() and
        pb.getTramos()(tid).estado = <HABILITADO> and
        se.getEstado() = <EVACUANDO>
     then se.bloquearTramo(tid);
+    comprobar()
+  );
+
+  -- Confirma TODAS las aulas que tienen ruta (EN_TRANSITO)
+  public evacuarTodo: () ==> ()
+  evacuarTodo() ==
+  (
+    dcl enTransito : set of Tipos`NodoId := se.getAulasEnTransito();
+    for all a in set enTransito do
+      se.confirmarEvacuada(a);
+    comprobar()
+  );
+
+  -- Cierra la evacuación con la operación que corresponda:
+  --   · nadie adentro con ruta y nadie SIN_RUTA → finalizarEvacuacion
+  --   · nadie adentro con ruta pero hay SIN_RUTA → finalizarParcial
+  --   · aún hay gente con ruta adentro          → no hace nada
+  public finalizarSiPosible: () ==> ()
+  finalizarSiPosible() ==
+  (
+    dcl aulas : set of Tipos`NodoId := pb.getAulas();
+    if se.getEstado() = <EVACUANDO>
+    then
+      if forall a in set aulas &
+           se.getEstadoAula(a) = <EVACUADA> or se.getOcupacion(a) = 0
+      then se.finalizarEvacuacion()
+      else if (forall a in set aulas &
+                 se.getEstadoAula(a) in set {<EVACUADA>, <SIN_RUTA>} or
+                 se.getOcupacion(a) = 0) and
+              (exists a in set aulas &
+                 se.getEstadoAula(a) = <SIN_RUTA> and se.getOcupacion(a) > 0)
+           then se.finalizarParcial();
+    comprobar()
+  );
+
+  -- Exige que la evacuación haya terminado en un estado final.
+  -- Si alguna secuencia deja al sistema sin poder cerrarse, falla.
+  public comprobarCierre: () ==> ()
+  comprobarCierre() ==
+    if se.getEstado() not in set {<FINALIZADO>, <FINALIZADO_PARCIAL>}
+    then error;
 
 -- ============================================================
 -- TRAZAS COMBINATORIAS
+-- Operadores:  (a | b)  = una de las alternativas
+--              t{n,m}   = repetir t entre n y m veces
+--              let x in set S in t = una variante por cada x
 -- ============================================================
 traces
 
   -- ──────────────────────────────────────────────────────────
   -- TC1: FlujoNominal
-  -- Verifica el ciclo de vida completo sin bloqueos:
+  -- Verifica el ciclo de vida sin bloqueos:
   --   INACTIVO → ALERTA → EVACUANDO → confirmar planta baja
   -- Nodos 1 y 2 = aulas de planta baja del pabellón generado.
   -- ──────────────────────────────────────────────────────────
@@ -107,7 +224,6 @@ traces
   -- TC2: BloqueoEscalera
   -- Bloquea la escalera central (TramoId 30010) después de
   -- asignar rutas. Las aulas del piso 1 quedan SIN_RUTA.
-  -- Overture verifica que no se violan pre/postcondiciones.
   -- ──────────────────────────────────────────────────────────
   TC2_BloqueoEscalera:
     se.activarAlerta();
@@ -117,8 +233,7 @@ traces
   -- ──────────────────────────────────────────────────────────
   -- TC3: BloqueoSalida
   -- Bloquea una de las dos salidas (40001 = S1, 40002 = S2).
-  -- El CT genera las dos variantes y verifica que en ambas
-  -- las rutas restantes siguen siendo válidas.
+  -- El CT genera las dos variantes.
   -- ──────────────────────────────────────────────────────────
   TC3_BloqueoSalida:
     se.activarAlerta();
@@ -127,10 +242,7 @@ traces
       bloquearSiPosible(tid);
 
   -- ──────────────────────────────────────────────────────────
-  -- TC4: BloqueoDoble (escalera + salida)
-  -- El CT genera 2 combinaciones:
-  --   · escalera (30010) → salida A (40001)
-  --   · escalera (30010) → salida B (40002)
+  -- TC4: BloqueoDoble (escalera + salida) — 2 combinaciones
   -- ──────────────────────────────────────────────────────────
   TC4_BloqueoDoble:
     se.activarAlerta();
@@ -138,5 +250,61 @@ traces
     bloquearSiPosible(30010);
     let tid in set {40001, 40002} in
       bloquearSiPosible(tid);
+
+  -- ──────────────────────────────────────────────────────────
+  -- TC5: Combinatoria — 399 casos
+  -- Entre 1 y 3 acciones elegidas entre 7 (bloquear escalera o
+  -- cualquiera de las salidas, confirmar cualquiera de las 4
+  -- aulas), en TODOS los órdenes posibles, incluidos los
+  -- "raros": confirmar dos veces la misma aula, bloquear después
+  -- de evacuar, bloquear dos veces el mismo tramo, etc.
+  -- Tras cada acción se comprueban I1–I5 y la carga.
+  -- ──────────────────────────────────────────────────────────
+  TC5_Combinatoria:
+    se.activarAlerta();
+    se.asignarRutas();
+    ( bloquearSiPosible(30010) |
+      bloquearSiPosible(40001) |
+      bloquearSiPosible(40002) |
+      confirmarSiPosible(1)    |
+      confirmarSiPosible(2)    |
+      confirmarSiPosible(11)   |
+      confirmarSiPosible(12) ){1,3};
+    finalizarSiPosible();
+
+  -- ──────────────────────────────────────────────────────────
+  -- TC6: CierreSiempre — 72 casos
+  -- Uno o dos bloqueos de CUALQUIERA de los 8 tramos (puertas de
+  -- aula, pasillo, escalera, salidas). Después se evacua a todos
+  -- los que tienen ruta y se cierra.
+  -- Propiedad: el sistema SIEMPRE alcanza un estado final
+  -- (FINALIZADO o FINALIZADO_PARCIAL); nunca queda bloqueado en
+  -- EVACUANDO. Es la contraparte VDM++ de la propiedad P4
+  -- (progreso) verificada en UPPAAL.
+  -- ──────────────────────────────────────────────────────────
+  TC6_CierreSiempre:
+    se.activarAlerta();
+    se.asignarRutas();
+    ( let tid in set {10001, 10002, 10011, 10012,
+                      20010, 30010, 40001, 40002} in
+        bloquearSiPosible(tid) ){1,2};
+    evacuarTodo();
+    finalizarSiPosible();
+    comprobarCierre();
+
+  -- ──────────────────────────────────────────────────────────
+  -- TC7: Optimalidad — 168 casos
+  -- Con 30, 80 y 120 personas por aula (la escalera de cap 150
+  -- solo limita desde 80) y 1 o 2 bloqueos de tramos de aula,
+  -- pasillo, escalera o salida (99999 no existe = "sin bloqueo"),
+  -- CCRP <= óptimo <= flujo máximo, y grupos factible <= flujo.
+  -- ──────────────────────────────────────────────────────────
+  TC7_Optimalidad:
+    let n in set {30, 80, 120} in prepararAforo(n);
+    se.activarAlerta();
+    se.asignarRutas();
+    ( let tid in set {10001, 10011, 20010, 30010, 40001, 40002, 99999} in
+        bloquearSiPosible(tid) ){1,2};
+    compararConOptimo();
 
 end Traces

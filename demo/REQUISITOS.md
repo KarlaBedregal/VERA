@@ -118,9 +118,16 @@ especificación formal.
 
 ## 6. Requisitos visuales / UX (RV)
 
-- **RV01 — Maquetado de "corte del edificio":** 3 pisos apilados; aulas como
-  salones etiquetados; pasillos y descansos; 2 escaleras conectando pisos;
-  2 salidas en planta baja. Layout fijo, intuitivo (no "telaraña" de nodos).
+- **RV01 — Plano arquitectónico (Fase 10):** cada piso en planta y a escala
+  (metros): aulas con carpetas, pizarra y puerta con su hoja, pasillo, núcleo con
+  SS.HH. y 2 escaleras de dos tramos con descanso, vestíbulo con 2 salidas
+  señalizadas y punto de reunión. Los anchos de puertas y escaleras salen de los
+  datos. A la derecha, un **corte** con las personas por piso. Layout fijo, intuitivo
+  (no "telaraña" de nodos).
+- **RV08 — Realismo (Fase 10):** sismo (temblor, pantalla roja, alarma sonora,
+  estudiantes agachados), personas vistas desde arriba que caminan con la física
+  SFPE y forman colas, narración en vivo de lo que ocurre y gráfico de personas
+  dentro vs tiempo con la referencia de 180 s y la estimación de VDM++.
 - **RV02 — Estética moderna y presentable:** paleta cuidada, tipografía legible,
   esquinas suaves, buena jerarquía visual; nivel "feria", no borrador.
 - **RV03 — Animación fluida** del movimiento de personas y de las transiciones
@@ -146,14 +153,16 @@ especificación formal.
   demo/
     index.html        · estructura + panel + controles
     css/estilo.css    · diseño visual
-    js/sketch.js      · render y animación (p5.js)
-    js/modelo.js      · lógica: capacidad A.130, Dijkstra, BFS, CCRP, bloqueo
+    js/sketch.js      · vista (p5.js): plano, personas, corte, gráfico, interacción
+    js/modelo.js      · lógica: capacidad A.130, Dijkstra por tiempo, BFS, CCRP, SFPE, I1–I5
+    js/plano.js       · geometría del plano en metros y recorridos por tramo
+    js/sim.js         · simulación persona a persona: SFPE, compuertas, reacción, eventos
     js/datos.js       · carga de demo/data/pabellon.json
     data/pabellon.json· topología + medidas (generado del CSV)
     gen_datos.py      · script que genera pabellon.json desde data/pabellon-medidas.csv
   ```
 - **RT04 — Separación lógica/vista:** `modelo.js` NO dibuja; `sketch.js` NO
-  calcula rutas. Así la lógica es auditable y espeja el modelo VDM++.
+  calcula rutas ni mueve personas (`sim.js`) ni define la geometría (`plano.js`). Así la lógica es auditable y espeja el modelo VDM++.
 - **RT05 — Código comentado en español** y claro, para que el equipo lo edite.
 
 ---
@@ -191,7 +200,8 @@ La demo se considera lista cuando:
 ## 10. Decisiones de diseño (confirmadas)
 
 - **Tema: OSCURO** (se ve más "wow" proyectado en feria).
-- **Personas: puntos simples** (fluido con ~360 agentes).
+- **Personas:** desde la Fase 10, figuras vistas desde arriba con física SFPE
+  (fluido con ~720 agentes; un cuadro se dibuja en ≈ 27 ms sin GPU).
 - **Métrica de tiempo/pasos de evacuación: SÍ** (suma a la narrativa).
 - **Botón de escenarios (T1, T3, T10): SÍ** (facilita demostrar en vivo).
 - **Ocupación:** parámetro de escenario, default 30/aula desde el dato, ajustable

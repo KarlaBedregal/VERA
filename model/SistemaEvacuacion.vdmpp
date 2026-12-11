@@ -12,18 +12,28 @@
 --   EVACUANDO → bloquearTramo()  → EVACUANDO  (reasignación)
 --   EVACUANDO → confirmarEvacuada() → EVACUANDO (parcial)
 --   EVACUANDO → finalizarEvacuacion() → FINALIZADO
+--   EVACUANDO → finalizarParcial()    → FINALIZADO_PARCIAL
+--               (quedan aulas SIN_RUTA con ocupantes → rescate)
 --
 -- Invariantes de seguridad (I1–I5):
 --   I1: toda ruta asignada (no nil) cumple esRutaValida
 --       → el sistema nunca dirige a nadie a una ruta insegura
 --   I2: ningún tramo supera su capacidad A.130
 --       → se respeta siempre la Norma A.130 del RNE
+--       (capacidad = TOTAL de personas servidas, art. 22: la carga
+--        de un aula evacuada NO se libera; queda en `evacuadas`)
 --   I3: ninguna ruta asignada pasa por un tramo bloqueado
 --       → implícita en I1 (esRutaValida verifica HABILITADO)
 --   I4: durante EVACUANDO toda aula ocupada tiene ruta o SIN_RUTA
 --       → no hay aula en estado indeterminado
---   I5: FINALIZADO implica que toda ocupación es 0
---       → no se puede cerrar la evacuación con gente adentro
+--   I5: FINALIZADO implica que toda ocupación es 0, y
+--       FINALIZADO_PARCIAL implica que toda aula con ocupantes
+--       está SIN_RUTA
+--       → no se cierra con gente adentro que SÍ tenía ruta
+--
+--   I4 e I5 son invariantes de estado (`inv`): el intérprete los
+--   comprueba tras cada cambio. I1–I3 dependen de otros objetos
+--   (pabellon, planif) y se comprueban con verificarI1..I3.
 --
 -- Responsable: C2   Revisor: C1
 -- VERA · UNSA 2026-B
@@ -47,6 +57,11 @@ instance variables
   -- Ocupación actual de cada aula (personas)
   protected ocupacion : map Tipos`NodoId to nat := {|->};
 
+  -- Historial: ruta por la que salió cada aula evacuada y cuántas
+  -- personas llevaba. Su carga sigue contando en los tramos
+  -- (capacidad A.130 = total servido).
+  protected evacuadas : map Tipos`NodoId to (Tipos`Ruta * nat) := {|->};
+
   -- Grafo del pabellón
   protected pabellon : Pabellon;
 
@@ -63,7 +78,8 @@ instance variables
   --         planif.esRutaValida(asignacion(a),
   --                            pabellon.getTramos(),
   --                            pabellon.getSalidas(),
-  --                            planif.getCarga(), ocupacion(a))
+  --                            planif.getCarga(), 0)
+  --     (0 personas adicionales: la carga ya incluye a cada aula)
   --
   -- I2: forall tid in set dom planif.getCarga() &
   --       tid in set dom pabellon.getTramos() =>
@@ -86,9 +102,27 @@ instance variables
   --           (a in set dom estadoAula and
   --            estadoAula(a) = <SIN_RUTA>)
   --
-  -- I5: estado = <FINALIZADO> =>
-  --       forall a in set dom ocupacion & ocupacion(a) = 0
+  -- I5: (estado = <FINALIZADO> =>
+  --        forall a in set dom ocupacion & ocupacion(a) = 0) and
+  --     (estado = <FINALIZADO_PARCIAL> =>
+  --        forall a in set dom ocupacion & ocupacion(a) > 0 =>
+  --          estadoAula(a) = <SIN_RUTA>)
   -- ──────────────────────────────────────────────────────────
+
+  -- I4 como invariante de estado (comprobado tras cada operación)
+  inv estado = <EVACUANDO> =>
+        forall a in set dom ocupacion &
+          ocupacion(a) > 0 =>
+            (a in set dom asignacion and asignacion(a) <> nil) or
+            (a in set dom estadoAula and estadoAula(a) = <SIN_RUTA>);
+
+  -- I5 como invariante de estado
+  inv (estado = <FINALIZADO> =>
+         forall a in set dom ocupacion & ocupacion(a) = 0) and
+      (estado = <FINALIZADO_PARCIAL> =>
+         forall a in set dom ocupacion &
+           ocupacion(a) > 0 =>
+             a in set dom estadoAula and estadoAula(a) = <SIN_RUTA>);
 
 -- ============================================================
 -- CONSTRUCTOR
@@ -173,75 +207,104 @@ operations
   -- bloquearTramo: registra un tramo como obstruido o dañado
   -- y reasigna automáticamente las aulas afectadas.
   --
-  -- Proceso:
+  -- Proceso (RF03, estilo CCRP):
   --   1. Bloquea el tramo en el pabellón.
-  --   2. Busca todas las aulas cuya ruta asignada pasa por él.
-  --   3. Para cada aula afectada, solicita al Planificador
-  --      una ruta alternativa (libera la anterior y busca nueva).
-  --   4. Actualiza asignación y estado de cada aula afectada.
+  --   2. Calcula las aulas AFECTADAS (su ruta pasa por el tramo).
+  --   3. Libera la carga de TODAS las afectadas a la vez, para que
+  --      la capacidad liberada esté disponible al reasignar.
+  --   4. Reasigna una por una en orden de prioridad CCRP (piso más
+  --      alto primero; a igual piso, mayor ocupación), igual que
+  --      Planificador.asignarTodas. Sin ruta factible → SIN_RUTA.
   --
   -- Pre : sistema EVACUANDO; tramo existe y está HABILITADO.
-  -- Post: ninguna ruta asignada pasa por el tramo bloqueado (I3).
+  -- Post: (I3) ninguna ruta asignada pasa por el tramo bloqueado;
+  --       (estabilidad) las aulas NO afectadas conservan su ruta.
   -- ----------------------------------------------------------
   public bloquearTramo: Tipos`TramoId ==> ()
   bloquearTramo(tid) ==
   (
-    -- Bloquear el tramo en el grafo
+    dcl nm        : map Tipos`NodoId to Tipos`Nodo := pabellon.getNodos();
+    dcl tramosMap : map Tipos`TramoId to Tipos`Tramo;
+    dcl afectadas : set of Tipos`NodoId;
+
+    -- 1. Bloquear el tramo en el grafo
     pabellon.bloquearTramo(tid);
+    tramosMap := pabellon.getTramos();
 
-    -- Reasignar aulas cuya ruta actual pasa por el tramo bloqueado
-    for all a in set dom asignacion do
+    -- 2. Aulas cuya ruta asignada pasa por el tramo bloqueado
+    afectadas := {a | a in set dom asignacion &
+                      asignacion(a) <> nil and
+                      planif.rutaUsaTramo(asignacion(a), tid, tramosMap)};
+
+    -- 3. Liberar la carga de todas las afectadas antes de reasignar
+    for all a in set afectadas do
+      planif.liberarCapacidad(asignacion(a), ocupacion(a));
+
+    -- 4. Reasignar en orden de prioridad CCRP
+    while afectadas <> {} do
     (
-      if asignacion(a) <> nil and
-         planif.rutaUsaTramo(asignacion(a), tid, pabellon.getTramos())
-      then
+      dcl a : Tipos`NodoId :=
+            let x in set afectadas be st
+              not exists y in set afectadas &
+                nm(y).piso > nm(x).piso or
+                (nm(y).piso = nm(x).piso and ocupacion(y) > ocupacion(x))
+            in x;
+      -- nil como ruta anterior: su carga ya se liberó en el paso 3
+      dcl nuevaRuta : [Tipos`Ruta] := planif.reasignarRuta(a, nil, ocupacion(a));
+
+      -- atomic: ruta y estado del aula cambian juntos (I4 nunca se rompe)
+      atomic
       (
-        -- Solicitar ruta alternativa (libera carga anterior internamente)
-        dcl nuevaRuta : [Tipos`Ruta] :=
-              planif.reasignarRuta(a, asignacion(a), ocupacion(a));
-
         asignacion := asignacion ++ {a |-> nuevaRuta};
-
-        if nuevaRuta = nil
-        then estadoAula := estadoAula ++ {a |-> <SIN_RUTA>}
-        else estadoAula := estadoAula ++ {a |-> <EN_TRANSITO>}
-      )
+        estadoAula := estadoAula ++
+                        {a |-> if nuevaRuta = nil then <SIN_RUTA> else <EN_TRANSITO>}
+      );
+      afectadas := afectadas \ {a}
     )
   )
   pre  estado = <EVACUANDO> and
        tid in set dom pabellon.getTramos() and
        pabellon.getTramos()(tid).estado = <HABILITADO>
   post -- I3: ninguna ruta asignada usa el tramo bloqueado
-       forall a in set dom asignacion &
-         asignacion(a) <> nil =>
-           not planif.rutaUsaTramo(asignacion(a), tid,
-                                   pabellon.getTramos());
+       (forall a in set dom asignacion &
+          asignacion(a) <> nil =>
+            not planif.rutaUsaTramo(asignacion(a), tid,
+                                    pabellon.getTramos())) and
+       -- Estabilidad: si la ruta de un aula no usaba el tramo, no cambia
+       (forall a in set dom asignacion~ &
+          (asignacion~(a) = nil or
+           not planif.rutaUsaTramo(asignacion~(a), tid, pabellon.getTramos()))
+          => asignacion(a) = asignacion~(a));
 
   -- ----------------------------------------------------------
   -- confirmarEvacuada: registra que los ocupantes de un aula
-  -- han salido del edificio y libera la capacidad de su ruta.
+  -- han salido del edificio. La carga de su ruta NO se libera
+  -- (A.130: la capacidad es el total servido); la ruta pasa al
+  -- historial `evacuadas`.
   --
   -- Pre : sistema EVACUANDO; el aula está EN_TRANSITO.
-  -- Post: aula EVACUADA, ocupación = 0, carga de su ruta liberada.
+  -- Post: aula EVACUADA, ocupación = 0, ruta en el historial.
   -- ----------------------------------------------------------
   public confirmarEvacuada: Tipos`NodoId ==> ()
   confirmarEvacuada(a) ==
-  (
-    -- Liberar la capacidad reservada en los tramos de la ruta
-    if asignacion(a) <> nil
-    then planif.liberarCapacidad(asignacion(a), ocupacion(a));
-
-    -- Actualizar estado del aula
-    ocupacion  := ocupacion  ++ {a |-> 0};
-    estadoAula := estadoAula ++ {a |-> <EVACUADA>};
-    asignacion := asignacion ++ {a |-> nil}
-  )
+    -- atomic: los cuatro cambian juntos (I4 no se evalúa a medias)
+    atomic
+    (
+      evacuadas  := if asignacion(a) <> nil
+                    then evacuadas ++ {a |-> mk_(asignacion(a), ocupacion(a))}
+                    else evacuadas;
+      ocupacion  := ocupacion  ++ {a |-> 0};
+      estadoAula := estadoAula ++ {a |-> <EVACUADA>};
+      asignacion := asignacion ++ {a |-> nil}
+    )
   pre  estado = <EVACUANDO> and
        a in set dom estadoAula and
        estadoAula(a) = <EN_TRANSITO> and
        a in set dom asignacion
   post estadoAula(a) = <EVACUADA> and
-       ocupacion(a)  = 0;
+       ocupacion(a)  = 0 and
+       (asignacion~(a) <> nil =>
+          evacuadas(a) = mk_(asignacion~(a), ocupacion~(a)));
 
   -- ----------------------------------------------------------
   -- finalizarEvacuacion: cierra el proceso de evacuación.
@@ -260,6 +323,30 @@ operations
        forall a in set dom estadoAula &
          estadoAula(a) = <EVACUADA> or ocupacion(a) = 0
   post estado = <FINALIZADO>;
+
+  -- ----------------------------------------------------------
+  -- finalizarParcial: cierra la evacuación cuando ya no queda
+  -- nadie que PUEDA salir, pero hay aulas SIN_RUTA con ocupantes
+  -- (todas sus rutas bloqueadas o sin capacidad → rescate).
+  --
+  -- Pre : sistema EVACUANDO;
+  --       toda aula está EVACUADA, SIN_RUTA o vacía (nadie con
+  --       ruta sigue adentro); y existe al menos una aula SIN_RUTA
+  --       con ocupantes (si no, corresponde finalizarEvacuacion).
+  -- Post: estado = FINALIZADO_PARCIAL (I5 parcial se cumple).
+  -- Corresponde a la localización FINALIZADO_PARCIAL de UPPAAL.
+  -- ----------------------------------------------------------
+  public finalizarParcial: () ==> ()
+  finalizarParcial() ==
+    estado := <FINALIZADO_PARCIAL>
+  pre  estado = <EVACUANDO> and
+       (forall a in set dom estadoAula &
+          estadoAula(a) = <EVACUADA> or
+          estadoAula(a) = <SIN_RUTA> or
+          ocupacion(a) = 0) and
+       (exists a in set dom estadoAula &
+          estadoAula(a) = <SIN_RUTA> and ocupacion(a) > 0)
+  post estado = <FINALIZADO_PARCIAL>;
 
 -- ============================================================
 -- CONSULTORES DE ESTADO
@@ -298,6 +385,11 @@ operations
   getAulasSinRuta() ==
     return {a | a in set dom estadoAula & estadoAula(a) = <SIN_RUTA>};
 
+  -- Conjunto de aulas con ruta asignada y ocupantes en movimiento
+  public getAulasEnTransito: () ==> set of Tipos`NodoId
+  getAulasEnTransito() ==
+    return {a | a in set dom estadoAula & estadoAula(a) = <EN_TRANSITO>};
+
   -- Conjunto de aulas ya evacuadas
   public getAulasEvacuadas: () ==> set of Tipos`NodoId
   getAulasEvacuadas() ==
@@ -318,7 +410,10 @@ operations
 -- Permiten verificar explícitamente cada invariante en tests.
 -- ============================================================
 
-  -- Verifica I1: todas las rutas asignadas son válidas
+  -- Verifica I1: todas las rutas asignadas son válidas.
+  -- La carga del planificador YA incluye a los ocupantes de cada
+  -- aula asignada, por eso se pasa 0 personas adicionales: sumar
+  -- ocupacion(a) contaría dos veces al aula (falso negativo).
   public verificarI1: () ==> bool
   verificarI1() ==
     return forall a in set dom asignacion &
@@ -327,7 +422,7 @@ operations
                            pabellon.getTramos(),
                            pabellon.getSalidas(),
                            planif.getCarga(),
-                           ocupacion(a));
+                           0);
 
   -- Verifica I2: ningún tramo supera su capacidad A.130
   public verificarI2: () ==> bool
@@ -361,11 +456,88 @@ operations
                (a in set dom asignacion and asignacion(a) <> nil) or
                (a in set dom estadoAula and estadoAula(a) = <SIN_RUTA>);
 
-  -- Verifica I5: FINALIZADO implica ocupación 0 en todas las aulas
+  -- Verifica I5: FINALIZADO ⇒ ocupación 0 en todas las aulas;
+  --              FINALIZADO_PARCIAL ⇒ toda aula con gente está SIN_RUTA
   public verificarI5: () ==> bool
   verificarI5() ==
-    return estado <> <FINALIZADO> or
-           forall a in set dom ocupacion & ocupacion(a) = 0;
+    return (estado <> <FINALIZADO> or
+            forall a in set dom ocupacion & ocupacion(a) = 0) and
+           (estado <> <FINALIZADO_PARCIAL> or
+            forall a in set dom ocupacion &
+              ocupacion(a) > 0 =>
+                a in set dom estadoAula and estadoAula(a) = <SIN_RUTA>);
+
+  -- Verifica la CONSERVACIÓN DE CARGA: la carga de cada tramo es
+  -- exactamente la suma de ocupantes de las aulas cuya ruta asignada
+  -- pasa por él MÁS las personas de las aulas ya evacuadas por él
+  -- (capacidad = total servido). Detecta fugas: reservas no
+  -- liberadas al reasignar, o liberadas indebidamente al evacuar,
+  -- que I2 no ve porque solo exige carga <= capacidad.
+  public verificarCargaConsistente: () ==> bool
+  verificarCargaConsistente() ==
+  (
+    dcl ok : bool := true;
+    dcl tm : map Tipos`TramoId to Tipos`Tramo := pabellon.getTramos();
+    for all tid in set dom tm do
+    (
+      dcl suma : nat := 0;
+      for all a in set dom asignacion do
+        if asignacion(a) <> nil and a in set dom ocupacion and
+           planif.rutaUsaTramo(asignacion(a), tid, tm)
+        then suma := suma + ocupacion(a);
+      for all a in set dom evacuadas do
+        if planif.rutaUsaTramo(evacuadas(a).#1, tid, tm)
+        then suma := suma + evacuadas(a).#2;
+      if planif.getCargaTramo(tid) <> suma then ok := false
+    );
+    return ok
+  );
+
+  -- ----------------------------------------------------------
+  -- TIEMPO DE EVACUACIÓN (modelo hidráulico SFPE)
+  -- Es una COMPROBACIÓN, no un `inv`: el sistema no puede
+  -- garantizar el tiempo, solo estimarlo e informar qué aulas
+  -- quedan fuera del tiempo de referencia Tipos`T_MAX.
+  -- ----------------------------------------------------------
+
+  -- Tiempo estimado de un aula: el de su ruta actual o, si ya
+  -- evacuó, el de la ruta por la que salió. SIN_RUTA → 0 (no sale
+  -- por sus medios: va a rescate).
+  public pure tiempoAula: Tipos`NodoId ==> real
+  tiempoAula(a) ==
+    if a in set dom asignacion and asignacion(a) <> nil
+    then return planif.tiempoEstimadoRuta(asignacion(a))
+    else if a in set dom evacuadas
+    then return planif.tiempoEstimadoRuta(evacuadas(a).#1)
+    else return 0;
+
+  -- Tiempo estimado hasta que sale la última aula con ruta
+  public pure tiempoEstimadoTotal: () ==> real
+  tiempoEstimadoTotal() ==
+  (
+    dcl m : real := 0;
+    for all a in set dom estadoAula do
+    (
+      dcl t : real := tiempoAula(a);
+      if t > m then m := t
+    );
+    return m
+  );
+
+  -- Aulas cuyo tiempo estimado supera el de referencia
+  public pure getAulasFueraDeTiempo: () ==> set of Tipos`NodoId
+  getAulasFueraDeTiempo() ==
+  (
+    dcl r : set of Tipos`NodoId := {};
+    for all a in set dom estadoAula do
+      if tiempoAula(a) > Tipos`T_MAX then r := r union {a};
+    return r
+  );
+
+  -- Todas las aulas con ruta salen dentro del tiempo de referencia
+  public pure verificarTiempoMax: () ==> bool
+  verificarTiempoMax() ==
+    return tiempoEstimadoTotal() <= Tipos`T_MAX;
 
   -- Verifica todos los invariantes de seguridad
   public verificarTodosInvariantes: () ==> bool
