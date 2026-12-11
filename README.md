@@ -2,21 +2,214 @@
 
 **Especificación Formal y Validación en VDM++ de un Sistema de Evacuación Sísmica con Rutas Adaptativas para un Pabellón Universitario**
 
-> Curso: Aspectos Formales de Especificación y Verificación · UNSA 2026-B  
+> Curso: Aspectos Formales de Especificación y Verificación · UNSA 2026-B
 > Equipo: C1 · C2 · C3 · C4 · C5
 
 ---
 
-## ¿Qué es VERA?
+## 1. ¿Qué es VERA?
 
-VERA es una especificación formal en VDM++ de un sistema que, ante una alerta sísmica, asigna dinámicamente rutas de evacuación a cada aula de un pabellón universitario, garantizando que:
+VERA es una **especificación formal en VDM++** de un sistema que, ante una alerta sísmica, asigna dinámicamente **rutas de evacuación adaptativas** a cada aula de un pabellón universitario. El sistema calcula la ruta más segura hacia una salida, recalcula las rutas afectadas cuando una escalera o pasillo queda bloqueado, y respeta en todo momento la capacidad de aforo de cada tramo según la **Norma A.130 "Requisitos de Seguridad" del RNE**. Las propiedades críticas de seguridad se especifican mediante invariantes, precondiciones y postcondiciones en VDM++ (Parte 1) y se verifican de forma exhaustiva mediante *model checking* en UPPAAL (Parte 2). El modelo es independiente de los datos concretos: las dimensiones del pabellón se cargan como instancia, de modo que puede sustituirse por mediciones reales sin tocar la lógica.
 
-- Ninguna ruta pasa por un tramo bloqueado.
-- Ningún pasillo, escalera o puerta supera la capacidad establecida por la **Norma A.130 RNE**.
-- Si una escalera o pasillo queda bloqueado, el sistema **recalcula** las rutas afectadas.
-- El sistema nunca declara la evacuación finalizada si hay personas adentro.
+---
 
-Las propiedades anteriores se verifican mediante **invariantes, precondiciones y postcondiciones en VDM++** (Parte 1) y mediante **model checking en UPPAAL** (Parte 2).
+## 2. Arquitectura del modelo VDM++
+
+El modelo se organiza en **seis clases**, separadas en una capa de **datos** (topología del edificio) y una capa de **lógica** (ruteo y ciclo de vida). Ver el diagrama de clases en [`docs/diagramas/`](docs/diagramas/).
+
+| Clase | Capa | Qué hace |
+|---|---|---|
+| **`Tipos`** | Datos | Tipos base (`Nodo`, `Tramo`, `Ruta`), enumeraciones de estado y las **funciones de capacidad A.130** (`capacidad`, `capacidadResidual`). Define los factores de la norma: `0.005 m/persona` para pasillos y puertas, `0.008 m/persona` para escaleras. |
+| **`Pabellon`** | Datos | Grafo dirigido del edificio (nodos y tramos) con sus **invariantes estructurales** (I-P1 a I-P4): todo tramo conecta nodos existentes, el pabellón tiene al menos una salida, no hay IDs duplicados. Expone consultores del grafo y la operación `bloquearTramo`. |
+| **`PabellonUNSA`** | Datos | Subclase de `Pabellon` con la **instancia de referencia**: 3 pisos, 4 aulas por piso, 2 escaleras y 2 salidas, dimensionada con los mínimos A.130. Es el escenario principal de validación. |
+| **`GeneradorPabellon`** | Datos | Genera pabellones de **N pisos** paramétricamente para pruebas de **escalabilidad**, con la misma topología por piso. |
+| **`Planificador`** | Lógica | Núcleo de ruteo: predicado `esRutaValida`, búsqueda **BFS** (`buscarRuta`) y **Dijkstra por tiempo de caminata** (`buscarRutaDijkstra`), asignación masiva estilo CCRP (`asignarTodas`) y gestión de carga/capacidad de los tramos (reserva, liberación y reasignación). |
+| **`SistemaEvacuacion`** | Lógica | Orquesta el **ciclo de vida** de la evacuación (`INACTIVO → ALERTA → EVACUANDO → FINALIZADO` / `FINALIZADO_PARCIAL`) y concentra los **invariantes de seguridad I1–I5**, cada uno con su operación `verificarIx`. |
+
+---
+
+## 3. Algoritmos de ruteo
+
+El `Planificador` implementa **dos estrategias de búsqueda de ruta**, ambas respetando la capacidad residual de cada tramo (Norma A.130) y descartando tramos bloqueados:
+
+| Algoritmo | Operación | Qué minimiza | Uso |
+|---|---|---|---|
+| **BFS** | `buscarRuta` | **Número de tramos** (saltos) hasta la salida más cercana | Alternativa / comparación |
+| **Dijkstra** | `buscarRutaDijkstra` | **Tiempo de caminata** acumulado: `longitud / velocidad` de cada tramo (más lento en escaleras) (**RF04**) | **Por defecto** |
+
+El sistema usa **Dijkstra por defecto**: `asignarTodas` y `reasignarRuta` invocan `buscarRutaDijkstra`, de modo que una ruta con más tramos pero más rápida resulta preferida. La asignación sigue un **orden de prioridad estilo CCRP** (*Capacity Constrained Routing*, Lu, George & Shekhar, SSTD 2005): primero el piso más alto, y a igual piso la mayor ocupación. Al asignar cada ruta se **reserva** la capacidad correspondiente en los tramos, de modo que las asignaciones posteriores ven la capacidad residual ya consumida.
+
+**Tiempo de evacuación** (modelo hidráulico del *SFPE Handbook*, Nelson y Mowrer): `tiempo = caminata + cola`, con caminata = Σ largo/velocidad y cola = carga del tramo más lento ÷ su flujo (1.3 pers/s por metro de ancho efectivo; 1.01 en escaleras). `verificarTiempoMax` compara con una referencia de **180 s** (la A.130 no fija un tiempo máximo, art. 25). En el pabellón de referencia sale ≈ **225 s**: el cuello de botella son las dos salidas de 1.00 m. Es una estimación **optimista** (cota inferior). Detalle en [`docs/FUNCIONAMIENTO.md` §3.5](docs/FUNCIONAMIENTO.md).
+
+**¿Es óptima la asignación?** La clase `Optimalidad` especifica el óptimo (máximo de personas con ruta, sin exceder capacidades) y lo calcula por fuerza bruta en pabellones pequeños. En el pabellón generado CCRP lo alcanza (T17, TC7), pero **no siempre**: T18 muestra un contraejemplo donde CCRP lleva 100 personas y el óptimo 200. Detalle en [§3.6](docs/FUNCIONAMIENTO.md).
+
+**Flujo máximo y grupos.** `flujoMaximo` (Edmonds-Karp) da una cota superior para cualquier pabellón: CCRP ≤ óptimo ≤ flujo. `asignarPorGrupos` divide un aula que no cabe entera: con 120 personas por aula salen **390 en vez de 240** (+62 %) y se alcanza el flujo máximo. Mide la ganancia; el sistema sigue moviendo aulas enteras. Detalle en [§3.7](docs/FUNCIONAMIENTO.md).
+
+---
+
+## 4. Invariantes de seguridad (I1–I5)
+
+Son las garantías formales del sistema. Están documentados en `SistemaEvacuacion.vdmpp` y cada uno cuenta con una operación `verificarIx` ejecutable (incluida **`verificarI3`**), además de `verificarTodosInvariantes`.
+
+| Invariante | Garantiza |
+|---|---|
+| **I1** | Toda ruta asignada (no `nil`) cumple `esRutaValida`: termina en una salida, pasa solo por tramos habilitados y respeta la capacidad residual. El sistema nunca dirige a nadie a una ruta insegura. |
+| **I2** | Ningún tramo supera su **capacidad A.130**: se respeta siempre el aforo del RNE. |
+| **I3** | Ninguna ruta asignada pasa por un **tramo bloqueado**. Verificado explícitamente con `verificarI3` (además de quedar implícito en I1, que exige tramos `HABILITADO`). |
+| **I4** | Durante `EVACUANDO`, toda aula con ocupantes tiene **ruta asignada o está en `SIN_RUTA`**: no hay aulas en estado indeterminado. Es un **`inv` de estado**: el intérprete lo comprueba tras cada operación. |
+| **I5** | `FINALIZADO` implica que la **ocupación de toda aula es 0**, y `FINALIZADO_PARCIAL` implica que **toda aula con ocupantes está `SIN_RUTA`** (requiere rescate). También es un **`inv` de estado**. No se puede cerrar con personas que sí tenían ruta (lo fuerzan las precondiciones de `finalizarEvacuacion`). |
+
+---
+
+## 5. Requisitos funcionales (RF01–RF05)
+
+| RF | Descripción |
+|---|---|
+| **RF01** | Recibir la alerta sísmica e iniciar el proceso de evacuación. |
+| **RF02** | Asignar una ruta de evacuación a cada aula ocupada hacia una salida. |
+| **RF03** | Recalcular (reasignar) automáticamente las rutas afectadas al bloquearse un tramo. |
+| **RF04** | Calcular la ruta **más rápida** (menor tiempo de caminata según el largo real y el tipo de tramo) respetando la capacidad A.130 (Dijkstra, `buscarRutaDijkstra`). |
+| **RF05** | Finalizar la evacuación solo cuando todos los ocupantes han salido del edificio. |
+
+---
+
+## 6. Model checking en UPPAAL
+
+Como complemento a la validación VDM++, el sistema se verificó de forma **exhaustiva** mediante *model checking* en UPPAAL, modelando el cuello de botella crítico del pabellón (dos aulas que comparten una escalera y una salida con capacidad acotada) como **autómatas temporizados** (relojes). El entorno elige el aforo (normal o excedido) y puede bloquear la escalera **antes o durante** la evacuación. Se verificaron **14 propiedades (P1–P14)** con `verifyta` (UPPAAL 5.0.0) más un **experimento de error**:
+
+| Propiedad | Tipo | Correspondencia VDM++ | Resultado |
+|---|---|---|---|
+| **P1** Seguridad de aforo | Safety | I2 | ✓ satisfecha |
+| **P2** No usar tramo bloqueado | Safety | I3 | ✓ satisfecha |
+| **P3** Sin interbloqueo prematuro | Safety | — | ✓ satisfecha |
+| **P4** Progreso de evacuación | Liveness | — (≈ traza TC6) | ✓ satisfecha |
+| **P5** Finalización segura | Safety | I5 | ✓ satisfecha |
+| **P6** Alcanzabilidad plena | Sanity | — | ✓ satisfecha |
+| **P7** Alcanzabilidad parcial | Sanity | — | ✓ satisfecha |
+| **P8** Bloqueo en plena evacuación | Sanity | RF03 | ✓ satisfecha |
+| **P9** SIN_RUTA solo por bloqueo | Safety | I3 | ✓ satisfecha |
+| **P10** Cierre parcial seguro | Safety | I5 | ✓ satisfecha |
+| **P11** Conservación de carga (capacidad total) | Safety | conservación | ✓ satisfecha |
+| **P12** Cota de tiempo (sin esperas infinitas) | Safety | — | ✓ satisfecha |
+| **P13** Peor tiempo (`sup`) | Valor | tiempo | **363 s** |
+| **P14** Mejor evacuación completa (`inf`) | Valor | tiempo | **141 s** (VDM++: 142.3 s) |
+
+**Tiempo:** con aforo normal UPPAAL da un rango de **141–275 s**; VDM++ (modelo hidráulico) da el mejor caso, ≈ 142 s. Terminar en 180 s es **posible pero no está garantizado**, el mismo hallazgo que en VDM++ (salidas y escaleras de 1.00–1.20 m). Detalle en `uppaal/consultas_tiempo.q`.
+
+El **experimento de error** (`VERA_sin_guarda.xml`) elimina la guarda de capacidad y demuestra, con un contraejemplo (`carga_esc = 160 > 150`), que dicha guarda es **necesaria** para la seguridad del aforo. Detalle completo, correspondencia VDM++↔UPPAAL y cómo ejecutar las consultas en **[`uppaal/README.md`](uppaal/README.md)**.
+
+---
+
+## 7. Diagramas UML
+
+Las fuentes PlantUML (`.puml`), las versiones Mermaid editables y los PNG renderizados están en **[`docs/diagramas/`](docs/diagramas/)**:
+
+- **Diagrama de clases** — las 6 clases en sus dos capas, herencia y agregaciones.
+- **Diagrama de estados — Sistema** — ciclo de vida `INACTIVO → ALERTA → EVACUANDO → FINALIZADO` / `FINALIZADO_PARCIAL`.
+- **Diagrama de estados — Aula** — estados `PENDIENTE → EN_TRANSITO → EVACUADA` / `SIN_RUTA`.
+
+---
+
+## 8. Datos y mediciones
+
+**El modelo es independiente de los datos.** Las dimensiones del pabellón (ancho, longitud, estado de cada tramo) se cargan desde la instancia, y como referencia se documentan en [`data/pabellon-medidas.csv`](data/pabellon-medidas.csv). En cada tramo:
+
+- **`ancho_m`** → determina la **capacidad A.130** (`floor(ancho/0.005)` pasillo/puerta, `floor(ancho/0.008)` escalera).
+- **`largo_m`** → determina el **tiempo de caminata** usado por Dijkstra (RF04) y la estimación de tiempo.
+
+> ⚠ **Las longitudes actuales (`largo_m`) son VALORES DE REFERENCIA.** Se reemplazarán por **mediciones reales del pabellón de Sistemas**. Para el levantamiento en campo existe la plantilla [`data/pabellon-medidas-PLANTILLA.xlsx`](data/pabellon-medidas-PLANTILLA.xlsx). Al registrar las medidas reales, debe actualizarse también el 6.º argumento (`longitud`) de cada `Tramo` en `PabellonUNSA.vdmpp`.
+
+Al ser independiente de los datos, sustituir las mediciones de referencia por las reales **no cambia la lógica ni las garantías del modelo**: solo afecta a los valores concretos de capacidad y distancia.
+
+---
+
+## 9. Cómo abrir y correr
+
+### Especificación VDM++ (Overture / VDM VSCode)
+
+1. El repositorio incluye el archivo **`.project`** de Overture. Importarlo con *File → Import → Existing Projects into Workspace* (o abrir la carpeta con la extensión **VDM VSCode**).
+2. Verificar que `model/*.vdmpp` compila sin errores (el proyecto se compila con el *builder* de Overture VDM++).
+3. Correr los **tests T1–T20** desde la clase `Test`: seleccionar la clase → *Run as VDM Launch Configuration* y llamar cada operación `Tx_…()` desde el intérprete.
+
+**Toda la batería de una vez** (compila, corre T1–T20 y las trazas TC1–TC7, y muestra un resumen PASS/FAIL;
+busca solo el VDMJ de la extensión VDM VSCode):
+
+```bash
+powershell -ExecutionPolicy Bypass -File tools/run-tests.ps1   # Windows  (-Only T10 para una sola prueba)
+bash tools/run-tests.sh                                        # Git Bash, Linux o macOS
+```
+
+**Demostración por consola** (`tests/Demo.vdmpp`, imprime el estado con `IO`; en VS Code
+también está en *Run and Debug*, configuraciones de `.vscode/launch.json`): `new Demo().demoNormal()`,
+`demoBloqueo()` y `demoCapacidad()`. Fuera de VS Code necesita la librería estándar de VDMJ
+(`stdlib-4.7.0.jar`) en el classpath; los scripts de `tools/` ya la agregan.
+
+**Comandos sueltos** (Git Bash; usa el VDMJ que trae la extensión VDM VSCode; `lib/` es necesaria
+porque `Demo` usa la clase `IO`):
+
+```bash
+J=$(find ~/.vscode/extensions/overturetool.vdm-vscode-*/resources/jars/vdmj -name "vdmj-4.7.0.jar")
+java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp lib/*.vdmpp -e 1                                  # compilar
+java -jar "$J" -vdmpp -w model/*.vdmpp tests/*.vdmpp lib/*.vdmpp -e "new Test().T1_evacuacionNormal()"  # un test → ()
+```
+
+| Test | Escenario |
+|---|---|
+| **T1** | Evacuación normal del pabellón completo (uso de salidas). |
+| **T2** | Bloqueo de una escalera → reasignación. |
+| **T3** | Dos bloqueos sucesivos. |
+| **T4** | Capacidad exacta (flujo al límite del aforo). |
+| **T5** | Ruta alternativa tras bloqueo. |
+| **T6** | Todas las salidas bloqueadas → `SIN_RUTA`. |
+| **T7** | Bloqueo sin impacto en rutas asignadas. |
+| **T8** | Escalabilidad con `GeneradorPabellon` (N pisos). |
+| **T9** | Intento de finalizar con gente adentro: la precondición (I5) **debe rechazar** la operación (`T9_finalizarConGente` / `T9_forzarViolacion`). |
+| **T10** | Dijkstra vs BFS: la ruta de Dijkstra tiene **más tramos pero es más rápida** (RF04). |
+| **T11** | Ciclo completo: se confirman todas las aulas, la carga **se conserva** (capacidad total servida) y `finalizarEvacuacion` → `FINALIZADO` (RF05). |
+| **T12** | Finalización parcial: con el piso 2 incomunicado, `finalizarEvacuacion` no aplica pero `finalizarParcial` sí → `FINALIZADO_PARCIAL`. |
+| **T13** | Reasignación CCRP: al bloquear la escalera 2161 la capacidad restante va primero al piso más alto, sin fugas de carga. |
+| **T14** | Tiempo calculado a mano: 20.0 s de caminata + 65.9 s de cola = 85.9 s. |
+| **T15** | La cola crece con la gente y baja con el ancho de la puerta. |
+| **T16** | Un aula que **cabe** pero tarda más de 180 s se reporta en `getAulasFueraDeTiempo`. |
+
+**Pruebas combinatorias** (`Traces`): en VS Code, panel *Combinatorial Testing* → clase `Traces`.
+Por consola, **una traza por ejecución** (si se le envía otra línea mientras corre, VDMJ la toma como
+interrupción y cancela el caso en curso):
+
+```bash
+{ echo 'runtrace Traces`TC5_Combinatoria'; sleep 25; echo quit; } | java -jar "$J" -vdmpp -w -i model/*.vdmpp tests/*.vdmpp lib/*.vdmpp
+```
+
+| Traza | Casos | Qué explora |
+|---|---|---|
+| **TC1–TC4** | 6 | Flujo nominal y bloqueos puntuales de escalera y salidas. |
+| **TC5** Combinatoria | 399 | De 1 a 3 acciones entre 7 (bloquear escalera/salidas, confirmar cualquier aula) en todos los órdenes. |
+| **TC6** Cierre siempre | 72 | 1 o 2 bloqueos de cualquiera de los 8 tramos; tras evacuar, el sistema **siempre** termina en `FINALIZADO` o `FINALIZADO_PARCIAL` (contraparte de P4 en UPPAAL). |
+
+### Model checking (UPPAAL)
+
+Abrir los archivos `.xml` de [`uppaal/`](uppaal/) en UPPAAL (*File → Open System*) y ejecutar las consultas `.q`. Instrucciones detalladas en [`uppaal/README.md`](uppaal/README.md).
+
+---
+
+## 10. Estado del proyecto
+
+| Componente | Estado |
+|---|---|
+| Modelo VDM++ (6 clases) | Especificado, con invariantes I1–I5 y pre/postcondiciones. |
+| Algoritmos BFS + Dijkstra (RF04) | Especificados; Dijkstra (por tiempo de caminata) activo por defecto. |
+| Tiempo de evacuación (SFPE) | Estimado por aula y total; referencia 180 s. Pabellón de referencia ≈ 225 s. |
+| Tests T1–T20 | **Pasan** en VDMJ 4.7.0 (T9_forzarViolacion falla por precondición, como se espera). |
+| Obligaciones de prueba (POG) | 934 generadas por VDMJ para el modelo (195 de contenido + 739 marcadas *Unchecked in VDM++*; 1114 contando los tests). Respaldadas por pruebas; no se descargaron con un demostrador. |
+| Trazas TC1–TC7 | **Pasan** los **645 casos** generados (TC5: 399 combinaciones de 1–3 acciones; TC6: 72, el sistema siempre llega a un estado final; TC7: 168, CCRP ≤ óptimo ≤ flujo máximo y grupos factibles). Tras cada paso se comprueban I1–I5 y la conservación de carga. |
+| Model checking UPPAAL (P1–P14 + tiempo + error) | Verificado con `verifyta`; salida en `uppaal/resultados.txt`. |
+| Diagramas UML | Fuentes `.puml` alineadas con el código (visibilidades, Dijkstra, `FINALIZADO_PARCIAL`). |
+| Mediciones reales del pabellón | **Pendientes** (plantilla lista para campo). |
+| **Validación funcional** | Compilación limpia (0 errores de sintaxis/tipos) y T1–T20 sin error. |
+
+> El sistema está **especificado y verificado**: los invariantes de seguridad están definidos en VDM++, la especificación compila sin errores y los escenarios T1–T20 y las trazas TC1–TC7 (645 casos) se ejecutan correctamente; las propiedades P1–P14 fueron comprobadas por *model checking* en UPPAAL. Lo que esta verificación **no** cubre (capacidad como total servido, aulas como bloque, tiempo estimado y no medido, alcance del modelo UPPAAL…) está en [`docs/FUNCIONAMIENTO.md` §8 Limitaciones](docs/FUNCIONAMIENTO.md#8-limitaciones).
+
+Proyecto académico del curso **Aspectos Formales de Especificación y Verificación**, Universidad Nacional de San Agustín de Arequipa (**UNSA 2026-B**), destinado a una feria de proyectos.
 
 ---
 
@@ -24,36 +217,45 @@ Las propiedades anteriores se verifican mediante **invariantes, precondiciones y
 
 ```
 VERA/
-├── model/                    # Especificación VDM++
-│   ├── Tipos.vdmpp           # Tipos, records y función capacidad (A.130)
-│   ├── Pabellon.vdmpp        # Grafo del edificio e invariantes estructurales
-│   ├── Planificador.vdmpp    # BFS con capacidad y asignación estilo CCRP
-│   ├── SistemaEvacuacion.vdmpp  # Ciclo de vida e invariantes de seguridad
-│   ├── PabellonUNSA.vdmpp   # Instancia con datos reales del pabellón UNSA
-│   └── GeneradorPabellon.vdmpp  # Generador de pabellones de N pisos (escalabilidad)
+├── model/                      # Especificación VDM++ (6 clases)
+│   ├── Tipos.vdmpp             # Tipos, records y funciones de capacidad (A.130)
+│   ├── Pabellon.vdmpp          # Grafo del edificio e invariantes estructurales
+│   ├── PabellonUNSA.vdmpp      # Instancia de referencia (3 pisos, 4 aulas/piso)
+│   ├── GeneradorPabellon.vdmpp # Generador de pabellones de N pisos (escalabilidad)
+│   ├── Planificador.vdmpp      # BFS + Dijkstra (RF04) + asignación estilo CCRP
+│   ├── Optimalidad.vdmpp       # Óptimo (implícito + fuerza bruta) y flujo máximo
+│   └── SistemaEvacuacion.vdmpp # Ciclo de vida e invariantes de seguridad I1–I5
 ├── tests/
-│   ├── Test.vdmpp            # Escenarios T1–T9
-│   ├── Traces.vdmpp          # Pruebas combinatorias (TC1–TC4)
-│   └── Demo.vdmpp            # Demostración imprimible del plan de evacuación
-├── lib/
-│   └── IO.vdmpp              # Librería estándar de entrada/salida (VDM Tools)
-├── tools/
-│   ├── run-tests.ps1         # Suite headless (Windows PowerShell)
-│   ├── run-tests.sh          # Suite headless (Linux / macOS)
-│   └── interprete.ps1        # Intérprete VDM++ interactivo con el proyecto cargado
-├── uppaal/
-│   ├── vera.xml              # Modelo UPPAAL (Sprint 2)
-│   ├── propiedades.q         # Consultas CTL (Sprint 2)
-│   └── simulador_vera.py     # Simulador de referencia del modelo UPPAAL
+│   ├── Test.vdmpp              # Escenarios T1–T20
+│   ├── Traces.vdmpp            # Pruebas combinatorias TC1–TC7 (645 casos)
+│   └── Demo.vdmpp              # Demostración por consola (demoNormal, demoBloqueo, demoCapacidad)
+├── lib/IO.vdmpp                # Librería estándar IO de Overture (la usa Demo)
+├── tools/                      # run-tests.ps1 / run-tests.sh (toda la batería) e interprete.ps1
+├── .vscode/                    # launch.json: compilar y correr cada test desde VS Code
+├── uppaal/                     # Model checking (ver uppaal/README.md)
+│   ├── VERA.xml                # Modelo principal, autómatas temporizados (P1–P14)
+│   ├── VERA_sin_guarda.xml     # Experimento de error
+│   ├── consultas.q             # Propiedades P1–P14
+│   ├── consultas_tiempo.q      # Peor/mejor tiempo y T_MAX
+│   ├── consultas_error.q       # Consultas del experimento de error
+│   ├── vera_jack.xml           # Modelo alternativo (versión de octubre); no compila en UPPAAL 5, no es el oficial
+│   ├── propiedades.q           # Consultas de vera_jack.xml
+│   └── simulador_vera.py       # Exploración del espacio de estados en Python (referencia de vera_jack.xml)
 ├── data/
-│   └── pabellon-medidas.csv  # Dimensiones del pabellón de referencia
+│   ├── pabellon-medidas.csv            # Dimensiones (longitudes de REFERENCIA)
+│   └── pabellon-medidas-PLANTILLA.xlsx # Plantilla para el levantamiento en campo
+├── demo/                       # Demo visual interactiva (abrir demo/index.html, funciona sin internet)
+│   ├── js/modelo.js            # Ruteo CCRP, Dijkstra por tiempo, SFPE e invariantes I1–I5 (réplica de VDM++)
+│   ├── js/plano.js             # Plano arquitectónico en metros y recorridos de cada tramo
+│   ├── js/sim.js               # Simulación persona a persona (SFPE, colas, sismo, narración)
+│   ├── js/sketch.js            # Vista p5.js: plano, personas, corte, gráfico e interacción
+│   ├── js/datos.js             # Generado por gen_datos.py desde data/pabellon-medidas.csv
+│   └── lib/                    # p5.js 1.9.4 y SheetJS 0.18.5 locales (sin CDN)
 ├── docs/
-│   ├── grafo-pabellon.png    # Grafo del edificio con IDs de nodos
-│   ├── diagrama-clases.png   # Diagrama de clases VDM++
-│   ├── diagrama-estados.png  # Diagrama de estados del sistema
-│   └── capturas/             # Capturas del intérprete y UPPAAL
-├── paper/                    # Artículo IEEE
-├── PLANIFICACION.md          # Plan de proyecto por sprints
+│   └── diagramas/              # Diagramas UML (ver docs/diagramas/README.md)
+├── paper/                      # Artículo IEEE
+├── .project                    # Proyecto Overture VDM++
+├── PLANIFICACION.md            # Plan de proyecto por sprints
 └── README.md
 ```
 
@@ -66,230 +268,7 @@ VERA/
 | VS Code | Editor principal | [code.visualstudio.com](https://code.visualstudio.com) |
 | VDM VSCode | Extensión para VDM++ (sintaxis, intérprete, POG) | Buscar `vdm-vscode` en el marketplace |
 | Overture | Intérprete VDM++ (incluido con la extensión) | Se instala automáticamente |
-| Java 11+ | Ejecuta el intérprete (VDMJ) | [adoptium.net](https://adoptium.net) |
-| UPPAAL | Model checker (Sprint 2) | [uppaal.org](https://uppaal.org) |
-
-### Verificar instalación
-
-1. Abrir VS Code.
-2. Abrir la carpeta raíz del proyecto `VERA/`.
-3. Abrir `model/Tipos.vdmpp` → debe aparecer el ícono de Overture en la barra lateral.
-4. Click derecho → **Run interpreter** → debe ejecutar sin errores.
-
----
-
-## Cómo ejecutar el proyecto
-
-### Opción A — Suite headless (sin IDE)
-
-```powershell
-# Windows
-powershell -ExecutionPolicy Bypass -File tools\run-tests.ps1
-
-# Linux / macOS
-bash tools/run-tests.sh
-```
-
-El script localiza Java y las librerías VDMJ (Overture Tools), compila el modelo,
-ejecuta los nueve escenarios T1–T9 y las cuatro trazas combinatorias TC1–TC4, y
-muestra una tabla resumen `PASS` / `FAIL`:
-
-```
- Escenario
-  T1    Evacuacion normal                          PASS
-  T2    Bloqueo de escalera                        PASS
-  ...
- Traza
-  TC1   Flujo nominal                              PASS
-  ...
- RESULTADO: 13/13 pruebas superadas.
-```
-
-Opciones útiles:
-
-| Comando | Para qué |
-|---|---|
-| `run-tests.ps1 -ShowOutput` | Muestra la salida completa del intérprete |
-| `run-tests.ps1 -Only T3` | Ejecuta solo los tests cuyo nombre contenga `T3` |
-| `bash tools/run-tests.sh -v` | Variante con salida del intérprete (Linux/macOS) |
-
-El script devuelve código de salida `0` si todo pasa y `1` si algo falla, por lo que
-se puede usar directamente en CI.
-
-Si tienes Overture Tools instalado en otra ubicación, define la variable de entorno
-`VDMJ_HOME` apuntando a la carpeta que contiene los `jar`.
-
-### Opción B — Demostración con salida por pantalla
-
-```powershell
-cd C:\Users\Asus\Documents\VERAVERA\VERA
-.\tools\interprete.ps1
-```
-
-Abre el intérprete de Overture **en modo VDM++**, con `model/`, `tests/` y `lib/`
-ya cargados y verificados. Escribe `help` para ver todos los comandos.
-
-| Comando | Qué hace |
-|---|---|
-| `print new Test().T1_evacuacionNormal()` | Ejecuta el escenario T1 (si falla, salta el error) |
-| `print new Test().T9_forzarViolacion()` | Muestra el rechazo por precondición (evidencia del entregable) |
-| `print new Demo().demoNormal()` | Imprime el plan de evacuación completo |
-| `print new Demo().demoBloqueo()` | Imprime el plan antes/después de bloquear una escalera |
-| `print new Demo().demoCapacidad()` | Imprime la tabla de capacidades A.130 |
-| `classes` | Lista las clases cargadas |
-| `files` | Lista los ficheros cargados en el proyecto |
-| `runtrace TC1_FlujoNominal` | Ejecuta una traza combinatoria |
-| `quit` | Sale del intérprete |
-
-Salida típica de `demoNormal()`:
-
-```
---- 3. Plan de evacuacion por aula ---
-{mk_ResumenAula(1, 0, 30, <EN_TRANSITO>, [1, 50, 92]), ... }
---- 4. Carga asignada por tramo (Norma A.130) ---
-{mk_ResumenTramo(2161, <ESCALERA>, 1.2, 150, 150), ... }
---- 5. Estado del sistema e invariantes ---
-<EVACUANDO>
-360
-true
-```
-
-> ⚠️ **Sobre el “Quick Interpreter” de la extensión VDM:** en la versión 2.0.0
-> arranca el intérprete **siempre en modo VDM-SL** (su lanzador ejecuta
-> `java … VDMJ -i` sin el flag `-vdmpp`), por lo que responde
-> `Command is not available for VDM-SL` y no puede ejecutar un modelo VDM++
-> como el de VERA. Por eso el repo incluye `tools/interprete.ps1`, que sí usa
-> el dialecto correcto.
-
-### Opción C — Desde VS Code (extensión VDM)
-
-`F5` abre el panel *Run and Debug* con las 13 configuraciones que el repo
-incluye en `.vscode/launch.json` (T1–T9 y las tres demos).
-
-El enlace **“Run interpreter”** que aparece encima de cada operación y función
-es un *code lens* del servidor de lenguaje (no una opción del menú contextual).
-Si no te aparece, revisa que:
-
-- hayas abierto la **carpeta** `VERA/`, no un archivo;
-- el archivo esté guardado (el servidor ignora los cambios sin guardar);
-- esté habilitado en `Ctrl+,` → `vdm-vscode.codeLenses.enabled`.
-
-### Ejecutar las trazas combinatorias
-
-```powershell
-cd C:\Users\Asus\Documents\VERAVERA\VERA
-.\tools\interprete.ps1
-```
-
-y dentro del intérprete:
-
-```
-runtrace TC1_FlujoNominal
-runtrace TC2_BloqueoEscalera
-runtrace TC3_BloqueoSalida
-runtrace TC4_BloqueoDoble
-```
-
-Salida esperada:
-
-```
-Generated 2 tests in 0.026 secs.
-Test 1 = se.activarAlerta(); se.asignarRutas(); bloquearSiPosible(30010); bloquearSiPosible(40001)
-Result = [(), (), (), (), PASSED]
-Test 2 = se.activarAlerta(); se.asignarRutas(); bloquearSiPosible(30010); bloquearSiPosible(40002)
-Result = [(), (), (), (), PASSED]
-All tests passed
-```
-
----
-
-## Notas de sintaxis VDM++ (verificadas con VDMJ 4.7.0)
-
-Reglas del dialecto que se aplicaron al corregir el modelo. Si se edita el modelo,
-conviene recordarlas para no volver a introducir errores:
-
-| Regla | Ejemplo |
-|---|---|
-| El cuerpo de una operación con varias sentencias va entre paréntesis | `op() == ( dcl x : nat := 1; x := x + 1; return x )` |
-| Las declaraciones locales (`dcl`) deben ser las primeras sentencias de un bloque | — |
-| El cuerpo de una **función** es una expresión: sin `return` | `getNodos() == nodos` |
-| Las funciones de una clase son estáticas: no leen el estado de instancia | usar `Tipos`salidasDe(mapa)` en vez de `pabellon.getSalidas()` |
-| Las pre/postcondiciones no pueden llamar a operaciones (son impuras) | `pabellon.tramos` en vez de `pabellon.getTramos()` |
-| La proyección de tuplas es `t.#1`, no `#1(t)` | `par.#1` |
-| Los tipos producto `(A * B)` no se pueden escribir en un `dcl` | usar un sinónimo de tipo (`Tipos`ParRuta`) |
-| El separador generador/predicado de una comprensión de conjuntos es `&` | `{tid \| tid in set dom tramos & p(tid)}` |
-| `if` sin `else` debe terminar con `;` | `if c then x := 1;` |
-
----
-
-## Parte 2 — Verificación por model checking (UPPAAL)
-
-| Archivo | Contenido |
-|---|---|
-| `uppaal/vera.xml` | Modelo UPPAAL: plantillas `Aula`, `Sistema` y `Entorno` |
-| `uppaal/propiedades.q` | Consultas de verificación P1–P5 (formato de UPPAAL) |
-| `uppaal/simulador_vera.py` | Simulador de referencia del mismo modelo (Python, sin licencia) |
-
-### Correspondencia VDM++ ↔ UPPAAL
-
-| VDM++ (Parte 1) | UPPAAL (Parte 2) |
-|---|---|
-| `Tipos`EstadoSist` | `Sistema.Inactivo / Alerta / Asignando / Evacuando / Reasignando / Finalizado` |
-| `Tipos`EstadoAula` | `Aula.Pendiente / ConRuta / EnTransito / Evacuada / SinRuta` |
-| `Tipos`capacidad` (A.130) | `CAP_ESCALERA = 150`, `CAP_SALIDA = 200` |
-| `Planificador.carga` | `cargaEscalera`, `cargaSalida` |
-| `Pabellon.bloquearTramo` | `Entorno` (bloqueo no determinista) |
-| `SistemaEvacuacion.bloquearTramo` | `Sistema.Evacuando → Reasignando` |
-
-### Propiedades verificadas
-
-| # | Consulta | Garantiza | Resultado |
-|---|---|---|---|
-| P1 | `A[] not deadlock` | El sistema nunca se traba | **VALIDA** |
-| P2 | `A[] (cargaEscalera <= CAP_ESCALERA && cargaSalida <= CAP_SALIDA)` | Norma A.130 | **VALIDA** |
-| P3 | `A[] (Sistema.Evacuando imply not rutaUsaBloqueado)` | Nunca hacia zona peligrosa | **VALIDA** |
-| P4 | `E<> Sistema.Finalizado` | Es posible evacuar a todos | **VALIDA** |
-| P5 | `A[] (Sistema.Finalizado imply aulasPendientes == 0)` | No se cierra con gente adentro | **VALIDA** |
-
-### Cómo verificar
-
-**Opción A — Interfaz gráfica de UPPAAL**
-
-1. Abrir UPPAAL → *File → Open* → `uppaal/vera.xml`.
-2. Pegar las consultas de `uppaal/propiedades.q` en el panel de consultas.
-3. *Verify* → se obtienen los resultados de P1–P5.
-
-**Opción B — Línea de comandos (requiere licencia académica activa)**
-
-```powershell
-& "C:\Program Files\UPPAAL\bin\verifyta.exe" uppaal\vera.xml uppaal\propiedades.q
-```
-
-**Opción C — Simulador de referencia (sin licencia, solo Python 3)**
-
-```powershell
-python uppaal\simulador_vera.py
-```
-
-Explora exhaustivamente el espacio de estados del mismo sistema de transiciones
-y comprueba P1–P5. Es la forma de obtener los resultados de la tabla anterior
-sin depender de la licencia de UPPAAL:
-
-```
-Espacio de estados alcanzable : 2597
-Carga maxima en la escalera    : 120 de 150 (A.130)
-
-  P1  A[] not deadlock                                : VALIDA
-  P2  A[] cargaEscalera <= CAP_ESCALERA             : VALIDA
-  P3  A[] (Evacuando imply not rutaUsaBloqueado)     : VALIDA
-  P4  E<> Sistema.Finalizado                          : VALIDA
-  P5  A[] (Finalizado imply aulasPendientes == 0)    : VALIDA
-```
-
-> El modelo UPPAAL (`vera.xml`) es la especificación formal de referencia;
-> `simulador_vera.py` es una ayuda para validar el diseño y obtener la tabla
-> de resultados del artículo. Si se modifica `vera.xml`, hay que actualizar
-> también el simulador.
+| UPPAAL | Model checker | [uppaal.org](https://uppaal.org) |
 
 ---
 
@@ -326,10 +305,10 @@ Carga maxima en la escalera    : 120 de 150 (A.130)
 
 ## Integrantes
 
-| Código | Nombre | Rol en Sprint 1 |
-|---|---|---|
-| C1 | — | Coordinador · Artículo (Discusión, Abstract, trazabilidad) |
-| C2 | — | Núcleo VDM++ (`Tipos`, `Pabellon`, `SistemaEvacuacion`) |
-| C3 | — | Datos reales · Pruebas · Artículo (Intro, Resultados) |
-| C4 | — | Grafo · Instancia real · Diagramas · Presentación |
-| C5 | — | Algoritmos (BFS, `asignarTodas`, generador) · Pruebas combinatorias |
+| Código | Rol |
+|---|---|
+| C1 | Coordinador · Artículo (Discusión, Abstract, trazabilidad) |
+| C2 | Núcleo VDM++ (`Tipos`, `Pabellon`, `SistemaEvacuacion`) |
+| C3 | Datos reales · Pruebas · Artículo (Intro, Resultados) |
+| C4 | Grafo · Instancia real · Diagramas · Presentación |
+| C5 | Algoritmos (BFS, Dijkstra, `asignarTodas`, generador) · Pruebas combinatorias |

@@ -6,8 +6,8 @@
 // seguridad o de vivacidad del modelo formal de la Parte 1 (VDM++).
 //
 // Uso:
-//   UPPAAL   : File > Open  uppaal/vera.xml  y pegar estas consultas
-//   verifyta : verifyta uppaal/vera.xml uppaal/propiedades.q
+//   UPPAAL   : File > Open  uppaal/vera_jack.xml  y pegar estas consultas
+//   verifyta : verifyta uppaal/vera_jack.xml uppaal/propiedades.q
 //
 // Referencia: Behrmann et al., "UPPAAL in a Nutshell", Handbook of Model
 //             Checking, 2018.

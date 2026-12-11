@@ -37,6 +37,11 @@ values
   ANCHO_PUERTA   : real = 1.00;
   ANCHO_PASILLO  : real = 2.40;
   ANCHO_ESCALERA : real = 1.20;
+  -- Longitudes (metros) de referencia — reemplazar por mediciones reales
+  LARGO_PUERTA   : real = 1.0;   -- puerta de aula
+  LARGO_PASILLO  : real = 6.0;   -- pasillo → descanso de escalera
+  LARGO_ESCALERA : real = 4.0;   -- tramo de escalera entre pisos
+  LARGO_SALIDA   : real = 2.0;   -- puerta de salida exterior
 
 -- ============================================================
 -- OPERACIÓN PRINCIPAL
@@ -53,10 +58,13 @@ operations
   --
   -- Pre : nPisos >= 1
   -- Post: el pabellón tiene
-  --         nPisos*3 + 2 nodos (2 aulas + pasillo + descanso*
-  --                              por piso, + 2 salidas)
-  --         * el descanso solo existe en pisos > 0
-  --       exactamente 2 salidas en piso 0
+  --         4*nPisos + 1 nodos  = 3 por piso (2 aulas + pasillo)
+  --                             + 1 descanso por piso > 0
+  --                             + 2 salidas
+  --         4*nPisos tramos     = 2 puertas por piso
+  --                             + 2 por piso > 0 (pasillo→descanso, escalera)
+  --                             + 2 puertas de salida
+  --       exactamente 2 salidas y ningún tramo bloqueado
   -- ----------------------------------------------------------
   public generar: nat1 ==> Pabellon
   generar(nPisos) ==
@@ -94,12 +102,12 @@ operations
             10000 + piso * 10 + 1,
             piso * 10 + 1,
             piso * 10 + 5,
-            <PUERTA>, ANCHO_PUERTA, <HABILITADO>));
+            <PUERTA>, ANCHO_PUERTA, LARGO_PUERTA, <HABILITADO>));
       p.agregarTramo(mk_Tipos`Tramo(
             10000 + piso * 10 + 2,
             piso * 10 + 2,
             piso * 10 + 5,
-            <PUERTA>, ANCHO_PUERTA, <HABILITADO>));
+            <PUERTA>, ANCHO_PUERTA, LARGO_PUERTA, <HABILITADO>));
 
       if piso > 0
       then
@@ -109,7 +117,7 @@ operations
               20000 + piso * 10,
               piso * 10 + 5,
               piso * 10 + 6,
-              <PASILLO>, ANCHO_PASILLO, <HABILITADO>));
+              <PASILLO>, ANCHO_PASILLO, LARGO_PASILLO, <HABILITADO>));
 
         -- Escalera: descanso piso actual → destino piso inferior
         -- Si el piso inferior es > 0: destino = descanso del piso inferior
@@ -120,31 +128,34 @@ operations
                 30000 + piso * 10,
                 piso * 10 + 6,
                 (piso - 1) * 10 + 6,
-                <ESCALERA>, ANCHO_ESCALERA, <HABILITADO>))
+                <ESCALERA>, ANCHO_ESCALERA, LARGO_ESCALERA, <HABILITADO>))
         else
           p.agregarTramo(mk_Tipos`Tramo(
                 30000 + piso * 10,
                 piso * 10 + 6,
                 5,
-                <ESCALERA>, ANCHO_ESCALERA, <HABILITADO>))
+                <ESCALERA>, ANCHO_ESCALERA, LARGO_ESCALERA, <HABILITADO>))
       )
     );
 
     -- Tramos pasillo planta baja → salidas
     p.agregarTramo(mk_Tipos`Tramo(
           40001, 5, nPisos * 10 + 91,
-          <PUERTA>, ANCHO_PUERTA, <HABILITADO>));
+          <PUERTA>, ANCHO_PUERTA, LARGO_SALIDA, <HABILITADO>));
     p.agregarTramo(mk_Tipos`Tramo(
           40002, 5, nPisos * 10 + 92,
-          <PUERTA>, ANCHO_PUERTA, <HABILITADO>));
+          <PUERTA>, ANCHO_PUERTA, LARGO_SALIDA, <HABILITADO>));
 
     return p
   )
   pre  nPisos >= 1
-  post -- Hay exactamente 2 salidas
-       card Tipos`salidasDe(RESULT.nodos) = 2 and
+  post -- Tamaño del grafo: crece linealmente con el número de pisos
+       RESULT.cantidadNodos()  = 4 * nPisos + 1 and
+       RESULT.cantidadTramos() = 4 * nPisos     and
+       -- Hay exactamente 2 salidas
+       RESULT.cantidadSalidas() = 2 and
        -- No hay tramos bloqueados inicialmente
-       card {tid | tid in set dom RESULT.tramos & RESULT.tramos(tid).estado = <BLOQUEADO>} = 0;
+       RESULT.cantidadBloqueados() = 0;
 
   -- ----------------------------------------------------------
   -- generarConOcupacion: genera el pabellón y devuelve también

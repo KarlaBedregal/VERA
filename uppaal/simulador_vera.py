@@ -4,7 +4,7 @@
 simulador_vera.py - Simulador de referencia del modelo UPPAAL de VERA.
 
 Este script NO reemplaza a UPPAAL: es un simulador exhaustivo del mismo
-sistema de transiciones descrito en ``uppaal/vera.xml``. Sirve para
+sistema de transiciones descrito en ``uppaal/vera_jack.xml``. Sirve para
 
   1. comprobar que el diseno del modelo satisface las propiedades P1-P5
      antes de verificarlo con UPPAAL (o cuando no se dispone de licencia
@@ -12,7 +12,7 @@ sistema de transiciones descrito en ``uppaal/vera.xml``. Sirve para
   2. obtener la tabla de resultados que se incluye en el articulo.
 
 El modelo UPPAAL sigue siendo la especificacion formal de referencia; si
-algun dia se modifica ``vera.xml`` hay que actualizar este simulador.
+algun dia se modifica ``vera_jack.xml`` hay que actualizar este simulador.
 
 Uso:
     python uppaal/simulador_vera.py

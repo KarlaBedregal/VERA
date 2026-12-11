@@ -6,8 +6,8 @@
 #
 #   1. Localiza Java y las librerias VDMJ (Overture Tools).
 #   2. Compila model/, tests/ y lib/.
-#   3. Ejecuta los escenarios T1-T9.
-#   4. Ejecuta las trazas combinatorias TC1-TC4.
+#   3. Ejecuta los escenarios T1-T20.
+#   4. Ejecuta las trazas combinatorias TC1-TC7.
 #   5. Muestra un resumen PASS/FAIL (codigo de salida 0 = todo OK).
 #
 # Uso:
@@ -60,7 +60,14 @@ for root in "${CANDIDATES[@]:-}"; do
   main=$(find "$root" -name "vdmj-*.jar" ! -path "*vdmj_hp*" 2>/dev/null | sort | head -1)
   [ -n "$main" ] || continue
   rest=$(find "$root" \( -name "annotations-*.jar" -o -name "stdlib-*.jar" -o -name "lsp-*.jar" \) ! -path "*vdmj_hp*" 2>/dev/null | sort)
-  CP="$main;$(echo "$rest" | tr '\n' ';' | sed 's/;$//')"
+  # Java en Windows (Git Bash) necesita rutas C:\... separadas por ';';
+  # en Linux/macOS el separador es ':'.
+  if command -v cygpath >/dev/null 2>&1; then
+    SEP=";"; main=$(cygpath -w "$main"); rest=$(echo "$rest" | while IFS= read -r j; do [ -n "$j" ] && cygpath -w "$j"; done)
+  else
+    SEP=":"
+  fi
+  CP="$main$SEP$(echo "$rest" | tr '\n' "$SEP" | sed "s/$SEP\$//")"
   break
 done
 
@@ -111,7 +118,7 @@ record() { # id nombre estado detalle
   fi
 }
 
-echo "[2/3] Escenarios T1-T9 ..."
+echo "[2/3] Escenarios T1-T20 ..."
 for t in \
   "T1|Evacuacion normal|T1_evacuacionNormal" \
   "T2|Bloqueo de escalera|T2_bloqueoEscalera" \
@@ -121,7 +128,18 @@ for t in \
   "T6|Todas las salidas bloqueadas|T6_todasSalidasBloqueadas" \
   "T7|Bloqueo de tramo sin impacto|T7_bloqueoSinImpacto" \
   "T8|Escalabilidad (1, 3 y 6 pisos)|T8_escalabilidad" \
-  "T9|Finalizar con gente adentro|T9_finalizarConGente" ; do
+  "T9|Finalizar con gente adentro|T9_finalizarConGente" \
+  "T10|Dijkstra por distancia|T10_dijkstraPorDistancia" \
+  "T11|Ciclo de vida completo|T11_cicloCompleto" \
+  "T12|Finalizacion parcial|T12_finalizacionParcial" \
+  "T13|Reasignacion CCRP|T13_reasignacionCCRP" \
+  "T14|Tiempo de ruta a mano (SFPE)|T14_tiempoRutaAMano" \
+  "T15|Cola segun gente y ancho|T15_colaGenteYAncho" \
+  "T16|Tiempo maximo de evacuacion|T16_tiempoMaximo" \
+  "T17|CCRP alcanza el optimo|T17_ccrpAlcanzaOptimo" \
+  "T18|CCRP no siempre es optimo|T18_ccrpNoEsOptimo" \
+  "T19|Cota de flujo maximo|T19_cotaFlujoMaximo" \
+  "T20|Aulas en grupos|T20_aulasEnGrupos" ; do
   IFS='|' read -r id name op <<< "$t"
   [ -n "$ONLY" ] && [[ "$id $name" != *"$ONLY"* ]] && continue
   OUT=$(run_vdmj $SOURCES -e "new Test().$op()")
@@ -135,12 +153,15 @@ for t in \
 done
 
 echo ""
-echo "[3/3] Trazas combinatorias TC1-TC4 ..."
+echo "[3/3] Trazas combinatorias TC1-TC7 ..."
 for t in \
   "TC1|Flujo nominal|TC1_FlujoNominal" \
   "TC2|Bloqueo de escalera|TC2_BloqueoEscalera" \
   "TC3|Bloqueo de salida|TC3_BloqueoSalida" \
-  "TC4|Bloqueo doble|TC4_BloqueoDoble" ; do
+  "TC4|Bloqueo doble|TC4_BloqueoDoble" \
+  "TC5|Combinatoria de bloqueos|TC5_Combinatoria" \
+  "TC6|Cierre siempre|TC6_CierreSiempre" \
+  "TC7|Optimalidad|TC7_Optimalidad" ; do
   IFS='|' read -r id name trace <<< "$t"
   [ -n "$ONLY" ] && [[ "$id $name" != *"$ONLY"* ]] && continue
   OUT=$(run_vdmj $SOURCES -default Traces -cmd "runtrace $trace")

@@ -6,8 +6,8 @@
     Script headless que:
       1. Localiza Java y las librerías VDMJ (Overture Tools).
       2. Compila (análisis sintáctico + comprobación de tipos) model/, tests/ y lib/.
-      3. Ejecuta los escenarios T1–T9 de tests/Test.vdmpp.
-      4. Ejecuta las trazas combinatorias TC1–TC4 de tests/Traces.vdmpp.
+      3. Ejecuta los escenarios T1–T20 de tests/Test.vdmpp.
+      4. Ejecuta las trazas combinatorias TC1–TC7 de tests/Traces.vdmpp.
       5. Muestra una tabla resumen PASS/FAIL y devuelve código de salida
          0 si todo pasó, 1 si algún test falló.
 
@@ -179,7 +179,7 @@ Write-Host "  OK: $classes clases, sin errores de sintaxis, tipos ni finalizacio
 Write-Host ""
 
 # --------------------------------------------------------------------------
-# 5. Escenarios T1-T9
+# 5. Escenarios T1-T20
 # --------------------------------------------------------------------------
 $Tests = @(
     @{ Id = "T1"; Nombre = "Evacuacion normal";              Op = "T1_evacuacionNormal" },
@@ -190,10 +190,21 @@ $Tests = @(
     @{ Id = "T6"; Nombre = "Todas las salidas bloqueadas";   Op = "T6_todasSalidasBloqueadas" },
     @{ Id = "T7"; Nombre = "Bloqueo de tramo sin impacto";    Op = "T7_bloqueoSinImpacto" },
     @{ Id = "T8"; Nombre = "Escalabilidad (1, 3 y 6 pisos)";  Op = "T8_escalabilidad" },
-    @{ Id = "T9"; Nombre = "Finalizar con gente adentro";     Op = "T9_finalizarConGente" }
+    @{ Id = "T9"; Nombre = "Finalizar con gente adentro";     Op = "T9_finalizarConGente" },
+    @{ Id = "T10"; Nombre = "Dijkstra por distancia"; Op = "T10_dijkstraPorDistancia" },
+    @{ Id = "T11"; Nombre = "Ciclo de vida completo"; Op = "T11_cicloCompleto" },
+    @{ Id = "T12"; Nombre = "Finalizacion parcial"; Op = "T12_finalizacionParcial" },
+    @{ Id = "T13"; Nombre = "Reasignacion CCRP"; Op = "T13_reasignacionCCRP" },
+    @{ Id = "T14"; Nombre = "Tiempo de ruta a mano (SFPE)"; Op = "T14_tiempoRutaAMano" },
+    @{ Id = "T15"; Nombre = "Cola segun gente y ancho"; Op = "T15_colaGenteYAncho" },
+    @{ Id = "T16"; Nombre = "Tiempo maximo de evacuacion"; Op = "T16_tiempoMaximo" },
+    @{ Id = "T17"; Nombre = "CCRP alcanza el optimo"; Op = "T17_ccrpAlcanzaOptimo" },
+    @{ Id = "T18"; Nombre = "CCRP no siempre es optimo"; Op = "T18_ccrpNoEsOptimo" },
+    @{ Id = "T19"; Nombre = "Cota de flujo maximo"; Op = "T19_cotaFlujoMaximo" },
+    @{ Id = "T20"; Nombre = "Aulas en grupos"; Op = "T20_aulasEnGrupos" }
 )
 
-Write-Host "[2/3] Escenarios T1-T9 ..." -ForegroundColor Yellow
+Write-Host "[2/3] Escenarios T1-T20 ..." -ForegroundColor Yellow
 $Results = @()
 foreach ($t in $Tests) {
     if ($Only -ne "" -and "$($t.Id) $($t.Nombre)" -notlike "*$Only*") { continue }
@@ -211,16 +222,19 @@ foreach ($t in $Tests) {
 }
 
 # --------------------------------------------------------------------------
-# 6. Trazas combinatorias TC1-TC4
+# 6. Trazas combinatorias TC1-TC7
 # --------------------------------------------------------------------------
 $Traces = @(
     @{ Id = "TC1"; Nombre = "Flujo nominal";             Trace = "TC1_FlujoNominal" },
     @{ Id = "TC2"; Nombre = "Bloqueo de escalera";        Trace = "TC2_BloqueoEscalera" },
     @{ Id = "TC3"; Nombre = "Bloqueo de salida";          Trace = "TC3_BloqueoSalida" },
-    @{ Id = "TC4"; Nombre = "Bloqueo doble";              Trace = "TC4_BloqueoDoble" }
+    @{ Id = "TC4"; Nombre = "Bloqueo doble";              Trace = "TC4_BloqueoDoble" },
+    @{ Id = "TC5"; Nombre = "Combinatoria de bloqueos"; Trace = "TC5_Combinatoria" },
+    @{ Id = "TC6"; Nombre = "Cierre siempre"; Trace = "TC6_CierreSiempre" },
+    @{ Id = "TC7"; Nombre = "Optimalidad"; Trace = "TC7_Optimalidad" }
 )
 
-Write-Host "[3/3] Trazas combinatorias TC1-TC4 ..." -ForegroundColor Yellow
+Write-Host "[3/3] Trazas combinatorias TC1-TC7 ..." -ForegroundColor Yellow
 foreach ($t in $Traces) {
     if ($Only -ne "" -and "$($t.Id) $($t.Nombre)" -notlike "*$Only*") { continue }
 
